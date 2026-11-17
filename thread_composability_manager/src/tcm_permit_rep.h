@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <stack>
+#include <type_traits>
 #include <unordered_set>
 
 #include "tcm/types.h"
@@ -21,10 +22,17 @@
 namespace tcm {
 namespace internal {
 
+typedef std::size_t permit_id_t;
+
 struct thread_data_t {
   std::mutex mutex;
   std::stack<std::size_t> permits;      // Permits with which a thread is registered.
-  std::unordered_set<std::size_t> seen; // Permits this thread has been once registered with.
+
+  // Ring buffer of permits this thread has been once registered with. Used only by the owning
+  // thread.
+  static constexpr uint32_t seen_size = 64 / sizeof(permit_id_t); // Aim to fit it into cache line
+  permit_id_t seen[seen_size] = {0};
+  uint32_t seen_position{0};
 };
 
 struct thread_owning_data_t {

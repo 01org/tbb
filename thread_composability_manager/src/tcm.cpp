@@ -107,7 +107,8 @@ public:
 
 ThreadComposabilityManager* theTCM::tcm_ptr{nullptr};
 std::size_t theTCM::reference_count{0};
-std::atomic<std::size_t> theTCM::num_unique_permits{0};
+std::atomic<std::size_t> theTCM::num_unique_permits{1}; // Starts from one to avoid incorrect
+                                                        // assumption about thread registration
 std::mutex theTCM::tcm_mutex{};
 internal::environment theTCM::tcm_env{};
 
@@ -1000,10 +1001,8 @@ public:
 #endif
       }
 
-      for (const auto& ph : client_resources.permit_handles) {
-          clear_up_threads_data_from(ph);
+      for (const auto& ph : client_resources.permit_handles)
           deallocate_permit(ph);
-      }
 
       if (should_renegotiate)
           renegotiate_permits(/*initiator*/nullptr);
@@ -1464,25 +1463,6 @@ public:
       return overall_resources;
   }
 
-  /**
-   * Clears permit IDs from registrations of each participated thread.
-   */
-  void clear_up_threads_data_from(tcm_permit_handle_t handle) {
-      __TCM_ASSERT(handle, "Invalid permit handle");
-
-      // Do cleanup of permits seen by threads
-      thread_owning_data_t& pr = handle->data.threads_data;
-      std::lock_guard<std::mutex> lock(pr.mutex);
-      for (std::weak_ptr<thread_data_t>& td_ptr : pr.thread_data) {
-          if (std::shared_ptr<thread_data_t> td_sp = td_ptr.lock()) {
-              thread_data_t& td = *td_sp;
-              std::lock_guard<std::mutex> per_thread_lock(td.mutex);
-              const std::size_t num = td.seen.erase(handle->permit_id);
-              __TCM_ASSERT_EX(num == 1, "Permit was not known to the thread");
-          }
-      }
-  }
-
   tcm_result_t release_permit(tcm_permit_handle_t handle) {
     __TCM_PROFILE_THIS_FUNCTION();
 
@@ -1501,8 +1481,6 @@ public:
         __TCM_PROFILE_PERMIT(handle, "released");
     }
 
-    clear_up_threads_data_from(handle);
-
     // Permit representation has been erased from internal structures, i.e. TCM does not know about
     // it anymore. Thus, can deallocate permit representation without holding a lock.
     deallocate_permit(handle);
@@ -1518,38 +1496,37 @@ public:
       __TCM_ASSERT(ph, "Invalid permit handle");
       const std::shared_ptr<thread_data_t>& td_sp = thread_data_ptr();
       thread_data_t* td_ptr = td_sp.get();
-      bool is_first_registration = false;
       {
           std::lock_guard<std::mutex> lock(td_ptr->mutex);
           td_ptr->permits.push(ph->permit_id);  // Actual thread registration
-          is_first_registration = td_ptr->seen.emplace(ph->permit_id).second;
       }
 
+      std::size_t* seen_start = td_ptr->seen, *seen_end = seen_start + td_ptr->seen_size;
+      const bool is_first_registration = std::find(seen_start, seen_end, ph->permit_id) == seen_end;
       if (is_first_registration) {
-          // This thread registers with this permit for the first time, let the permit's data know
-          // about its thread local
+          *(seen_start + td_ptr->seen_position) = ph->permit_id;
+          ++td_ptr->seen_position %= td_ptr->seen_size;
+          // This thread registers with this permit presumably for the first time, let the permit's
+          // data know about its thread local
           thread_owning_data_t& pr = ph->data.threads_data;
           std::lock_guard<std::mutex> lock(pr.mutex);
-          __TCM_ASSERT(std::find_if(pr.thread_data.cbegin(), pr.thread_data.cend(),
-                                    [&](const std::weak_ptr<thread_data_t>& e) {
-                                        const std::shared_ptr<thread_data_t>& sp = e.lock();
-                                        return sp.get() == td_ptr;
-                                    }) == pr.thread_data.cend(),
-                       "Thread has been registered with the permit already.");
-          pr.thread_data.emplace_back(std::weak_ptr<thread_data_t>(td_sp));
+          if (std::find_if(pr.thread_data.cbegin(), pr.thread_data.cend(),
+                           [&td_ptr] (const std::weak_ptr<thread_data_t>& td) {
+                               return td.lock().get() == td_ptr;
+                           }) == pr.thread_data.cend())
+              pr.thread_data.emplace_back(std::weak_ptr<thread_data_t>(td_sp));
       }
 #if TCM_USE_ASSERT
       else {
           thread_owning_data_t& pr = ph->data.threads_data;
           std::lock_guard<std::mutex> lock(pr.mutex);
           std::deque<std::weak_ptr<thread_data_t>>& d = pr.thread_data;
-          __TCM_ASSERT(
-              std::accumulate(d.cbegin(), d.cend(), /*init*/0,
-                              [&] (int sum, const std::weak_ptr<thread_data_t>& d) {
-                                  const std::shared_ptr<thread_data_t>& sp = d.lock();
-                                  return sum + int(sp.get() == td_ptr);
-                              }) == 1,
-              "Thread should have been registered with the permit already.");
+          __TCM_ASSERT(std::accumulate(d.cbegin(), d.cend(), /*init*/0,
+                                       [&] (int sum, const std::weak_ptr<thread_data_t>& d) {
+                                           const std::shared_ptr<thread_data_t>& sp = d.lock();
+                                           return sum + int(sp.get() == td_ptr);
+                                       }) == 1,
+                       "Thread should have been registered with the permit already.");
       }
 #endif
       return TCM_RESULT_SUCCESS;
