@@ -53,11 +53,11 @@ using ThreadComposabilityManager = internal::ThreadComposabilityFairBalance;
 class theTCM {
     static ThreadComposabilityManager* tcm_ptr;
     static std::size_t reference_count;
-    static std::atomic<std::size_t> num_unique_permits; // Number of unique permits IDs issued.
+    static std::atomic<uint32_t> num_unique_permits; // Number of unique permits IDs issued.
     static std::mutex tcm_mutex;
     static internal::environment tcm_env;
 public:
-    static std::size_t next_permit_id() {
+    static uint32_t next_permit_id() {
         return num_unique_permits.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -107,8 +107,9 @@ public:
 
 ThreadComposabilityManager* theTCM::tcm_ptr{nullptr};
 std::size_t theTCM::reference_count{0};
-std::atomic<std::size_t> theTCM::num_unique_permits{1}; // Starts from one to avoid incorrect
-                                                        // assumption about thread registration
+
+// Starts from one to avoid incorrect match with items of value-initialized cache array
+std::atomic<uint32_t> theTCM::num_unique_permits{1};
 std::mutex theTCM::tcm_mutex{};
 internal::environment theTCM::tcm_env{};
 
@@ -1501,7 +1502,7 @@ public:
           td_ptr->permits.push(ph->permit_id);  // Actual thread registration
       }
 
-      std::size_t* seen_start = td_ptr->seen, *seen_end = seen_start + td_ptr->seen_size;
+      uint32_t* seen_start = td_ptr->seen, *seen_end = seen_start + td_ptr->seen_size;
       const bool is_first_registration = std::find(seen_start, seen_end, ph->permit_id) == seen_end;
       if (is_first_registration) {
           *(seen_start + td_ptr->seen_position) = ph->permit_id;
@@ -2611,7 +2612,7 @@ protected:
           0xFF (higher memory address)
         */
 
-        const std::size_t permit_id = theTCM::next_permit_id();
+        const permit_id_t permit_id = theTCM::next_permit_id();
 // Suppressing MSVC warning about possible buffer overrun: the writable size is 'permit_size' bytes,
 // but 'XX' bytes might be written
 __TCM_SUPPRESS_WARNING_WITH_PUSH(6386)
