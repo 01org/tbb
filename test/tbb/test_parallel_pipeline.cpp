@@ -20,6 +20,7 @@
 #include "common/test.h"
 #include "common/utils.h"
 #include "common/checktype.h"
+#include "common/utils_concurrency_limit.h"
 
 int filter_node_count = 0;
 #define __TBB_TEST_FILTER_NODE_COUNT filter_node_count
@@ -27,6 +28,7 @@ int filter_node_count = 0;
 #include "tbb/global_control.h"
 #include "tbb/spin_mutex.h"
 #include "tbb/task_group.h"
+#include "tbb/task_arena.h"
 
 #include <atomic>
 #include <string.h>
@@ -686,71 +688,82 @@ static std::atomic<long> live_items{0};
 
 struct Tracked {
     long id;
-    Tracked(long i) : id(i) { ++live_items; }
+    explicit Tracked(long i) : id(i) { ++live_items; }
     Tracked(const Tracked& o) : id(o.id) { ++live_items; }
-    Tracked(Tracked&& o) : id(o.id) { ++live_items; }
+    Tracked(Tracked&& o) noexcept : id(o.id) { ++live_items; }
     ~Tracked() { --live_items; }
 };
 
 enum class TerminationMode { ThrowParallel, CancelParallel, ThrowSerial, CancelSerial };
 
-static long runTerminationTest(TerminationMode mode) {
+static long runEarlyTerminationTest(TerminationMode mode) {
     live_items = 0;
-    std::atomic<long> next{0};
+
+    std::atomic<long> next_id{0};
+    std::atomic<long> later_visits{0};
     tbb::task_group_context ctx;
+    tbb::task_arena arena(2);
 #if TBB_USE_EXCEPTIONS
     bool seen_exception = false;
     try {
 #endif
-        tbb::parallel_pipeline(64,
-            tbb::make_filter<void, Tracked>(tbb::filter_mode::parallel,
-                [&](tbb::flow_control& fc) -> Tracked {
-                    long i = next++;
-                    if (i >= 100000) fc.stop();
-                    return Tracked(i);
-                }) &
-            tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::parallel,
-                [&](Tracked t) -> Tracked {
-                    if (t.id == 500) {
-                        if (mode == TerminationMode::CancelParallel)
-                            ctx.cancel_group_execution();
+        arena.execute([&]() {
+            tbb::parallel_pipeline(64,
+                tbb::make_filter<void, Tracked>(tbb::filter_mode::serial_in_order,
+                    [&](tbb::flow_control& fc) -> Tracked {
+                        long i = next_id++;
+                        if (i >= 100000) fc.stop();
+                        return Tracked(i);
+                    }) &
+                tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::parallel,
+                    [&](Tracked t) -> Tracked {
+                        if (t.id == 0) {
+                            // Arena has 2 slots, we are wating for 4, to guarantee buffering.
+                            tbb::detail::spin_wait_until_eq(later_visits, 4);
+
+                            if (mode == TerminationMode::CancelParallel)
+                                ctx.cancel_group_execution();
 #if TBB_USE_EXCEPTIONS
-                        else if (mode == TerminationMode::ThrowParallel)
-                            throw TerminationMode::ThrowParallel;
+                            else if (mode == TerminationMode::ThrowParallel)
+                                throw TerminationMode::ThrowParallel;
 #endif
-                    }
-                    return t;
-                }) &
-            tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::serial_in_order,
-                [&](Tracked t) -> Tracked {
-                    if (t.id == 500) {
-                        if (mode == TerminationMode::CancelSerial)
-                            ctx.cancel_group_execution();
+                        } else
+                            ++later_visits;
+
+                        return t;
+                    }) &
+                tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::serial_in_order,
+                    [&](Tracked t) -> Tracked {
+                        if (t.id == 0) {
+                            if (mode == TerminationMode::CancelSerial)
+                                ctx.cancel_group_execution();
 #if TBB_USE_EXCEPTIONS
-                        else if (mode == TerminationMode::ThrowSerial)
-                            throw TerminationMode::ThrowSerial;
+                            else if (mode == TerminationMode::ThrowSerial)
+                                throw TerminationMode::ThrowSerial;
 #endif
-                    }
-                    return t;
-                }) &
-            tbb::make_filter<Tracked, void>(tbb::filter_mode::parallel, [](Tracked) {}),
-            ctx);
+                        }
+                        return t;
+                    }) &
+                tbb::make_filter<Tracked, void>(tbb::filter_mode::parallel, [](Tracked) {}),
+                ctx);
+        });
 #if TBB_USE_EXCEPTIONS
     } catch (const TerminationMode& e) {
         CHECK(e == mode);
         seen_exception = true;
     }
-#endif
     if (mode == TerminationMode::ThrowParallel || mode == TerminationMode::ThrowSerial)
         CHECK(seen_exception);
     else
         CHECK(!seen_exception);
+#endif
     return live_items.load();
 }
 
-//! Testing pipeline doesn't leak tracked items after throw or cancel
+//! Pipeline doesn't leak tracked items after throw or cancel. At least 2 threads are required,
+//! to properly create bufferization.
 //! \brief \ref regression
-TEST_CASE("Throw and cancel from pipeline") {
+TEST_CASE("Throw and cancel from pipeline" * doctest::skip(utils::get_platform_max_threads() < 2)) {
     constexpr TerminationMode modes[] = {
         TerminationMode::ThrowParallel,
         TerminationMode::CancelParallel,
@@ -760,7 +773,7 @@ TEST_CASE("Throw and cancel from pipeline") {
 
     for (TerminationMode mode : modes) {
         CAPTURE(mode);
-        long live = runTerminationTest(mode);
+        long live = runEarlyTerminationTest(mode);
         CHECK(live == 0);
     }
 }
