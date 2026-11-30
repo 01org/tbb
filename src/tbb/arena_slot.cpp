@@ -285,9 +285,17 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
             std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
 
             __TBB_ASSERT(aggregation_buffer_size < aggregation_buffer::buffer_max_size, nullptr);
+            const bool needs_publishing = (aggregation_buffer_size == 0);
             my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
+
+            if (needs_publishing) my_aggregation_buffer->reserve();
+
             my_aggregation_buffer->unlock(aggregation_buffer_size);
-            return;
+
+            if (!needs_publishing) return;
+
+            task_to_spawn = my_aggregation_buffer;
+            goto publish;
         }
     }
     
