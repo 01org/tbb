@@ -28,6 +28,8 @@ namespace r1 {
 //------------------------------------------------------------------------
 
 d1::task* arena_slot::get_task(execution_data_ext& ed, isolation_type isolation) {
+    detach_aggregation_buffer();
+
     bool all_tasks_checked = false;
     bool tasks_skipped = false;
 
@@ -269,43 +271,57 @@ unlock:
 }
 
 void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
-    std::size_t T = tail.load(std::memory_order_relaxed);
+    static constexpr std::size_t aggregation_enter_threshold = 16;
+    static constexpr std::size_t aggregation_exit_threshold = 2;
+
     d1::task* task_to_spawn = &t;
 
-    if ((std::intptr_t)T - (std::intptr_t)my_cached_head >= (std::intptr_t)batch_threshold) {
-        // There is a risk of high backlog
-        my_cached_head = head.load(std::memory_order_relaxed);
-        if ((std::intptr_t)T - (std::intptr_t)my_cached_head >= (std::intptr_t)batch_threshold) {
-            // High backlog confirmed - aggregating
-            if (my_aggregation_buffer == nullptr) {
-                my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
-                task_to_spawn = my_aggregation_buffer;
-            } else {
-                std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
+    if (my_aggregation_buffer != nullptr) {
+        if (my_aggregation_buffer->size.load(std::memory_order_relaxed) == aggregation_buffer::buffer_max_size) {
+            detach_aggregation_buffer();
+        } else {
+            std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
 
-                if (aggregation_buffer_size == aggregation_buffer::buffer_max_size) {
-                    my_aggregation_buffer->unlock(aggregation_buffer_size);
-                    my_aggregation_buffer->release();
-                    my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
+            if (aggregation_buffer_size > 0) {
+                __TBB_ASSERT(aggregation_buffer_size < aggregation_buffer::buffer_max_size, nullptr);
+                my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
+                my_aggregation_buffer->unlock(aggregation_buffer_size);
+                return;
+            } else {
+                std::intptr_t T = tail.load(std::memory_order_relaxed);
+                my_cached_head = head.load(std::memory_order_relaxed);
+                
+                if (T - (std::intptr_t)my_cached_head >= (std::intptr_t)aggregation_exit_threshold) {
+                    my_aggregation_buffer->tasks[0] = &t;
+                    my_aggregation_buffer->reserve();
+                    my_aggregation_buffer->unlock(1);
                     task_to_spawn = my_aggregation_buffer;
                 } else {
-                    const bool needs_publishing = (aggregation_buffer_size == 0);
-                    my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
-
-                    if (needs_publishing) my_aggregation_buffer->reserve();
-
-                    my_aggregation_buffer->unlock(aggregation_buffer_size);
-
-                    task_to_spawn = needs_publishing ? my_aggregation_buffer : nullptr;
+                    my_aggregation_buffer->unlock(0);
+                    detach_aggregation_buffer();
+                    goto publish;
                 }
             }
         }
     }
-
-    if (task_to_spawn) {
-        spawn(*task_to_spawn);
-        a.advertise_new_work<arena::work_spawned>();
+    
+    if (my_aggregation_buffer == nullptr) {
+        // Check backlog size
+        std::intptr_t T = tail.load(std::memory_order_relaxed);
+        if (T - (std::intptr_t)my_cached_head >= (std::intptr_t)aggregation_enter_threshold) {
+            // There is a risk of high backlog
+            my_cached_head = head.load(std::memory_order_relaxed);
+            if (T - (std::intptr_t)my_cached_head >= (std::intptr_t)aggregation_enter_threshold) {
+                // Hit backlog confirmed: start aggregating
+                my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
+                task_to_spawn = my_aggregation_buffer;
+            }
+        }
     }
+
+publish:
+    spawn(*task_to_spawn);
+    a.advertise_new_work<arena::work_spawned>();
 }
 
 } // namespace r1

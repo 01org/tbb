@@ -195,6 +195,7 @@ class arena_slot : private arena_slot_shared_state, private arena_slot_private_s
 public:
     //! Deallocate task pool that was allocated by means of allocate_task_pool.
     void free_task_pool( ) {
+        detach_aggregation_buffer();
         // TODO: understand the assertion and modify
         // __TBB_ASSERT( !task_pool /* TODO: == EmptyTaskPool */, nullptr);
         if( task_pool_ptr ) {
@@ -229,6 +230,13 @@ public:
     void release() {
         __TBB_ASSERT(my_is_occupied.load(std::memory_order_relaxed), nullptr);
         my_is_occupied.store(false, std::memory_order_release);
+    }
+
+    void detach_aggregation_buffer() {
+        if (my_aggregation_buffer != nullptr) {
+            my_aggregation_buffer->release();
+            my_aggregation_buffer = nullptr;
+        }
     }
 
     //! Spawn newly created tasks
@@ -302,6 +310,8 @@ private:
     /** If necessary relocates existing task pointers or grows the ready task deque.
      *  Returns (possible updated) tail index (not accounting for n). **/
     std::size_t prepare_task_pool(std::size_t num_tasks) {
+        my_cached_head = 0;
+
         std::size_t T = tail.load(std::memory_order_relaxed); // mirror
         if ( T + num_tasks <= my_task_pool_size ) {
             return T;
@@ -466,6 +476,9 @@ private:
     //! Leave the task pool
     /** Leaving task pool automatically releases the task pool if it is locked. **/
     void leave_task_pool() {
+        detach_aggregation_buffer();
+        my_cached_head = 0;
+
         // Do not reset my_arena_index. It will be used to (attempt to) re-acquire the slot next time
         __TBB_ASSERT(task_pool.load(std::memory_order_relaxed) == LockedTaskPool, "Task pool must be locked when leaving arena");
         __TBB_ASSERT(is_quiescent_local_task_pool_empty(), "Cannot leave arena when the task pool is not empty");
