@@ -272,7 +272,6 @@ unlock:
 
 void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
     static constexpr std::size_t aggregation_enter_threshold = 16;
-    static constexpr std::size_t aggregation_exit_threshold = 2;
 
     d1::task* task_to_spawn = &t;
 
@@ -285,26 +284,10 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
         } else {
             std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
 
-            if (aggregation_buffer_size > 0) {
-                __TBB_ASSERT(aggregation_buffer_size < aggregation_buffer::buffer_max_size, nullptr);
-                my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
-                my_aggregation_buffer->unlock(aggregation_buffer_size);
-                return;
-            } else {
-                std::intptr_t T = tail.load(std::memory_order_relaxed);
-                my_cached_head = head.load(std::memory_order_relaxed);
-                
-                if (T - (std::intptr_t)my_cached_head >= (std::intptr_t)aggregation_exit_threshold) {
-                    my_aggregation_buffer->tasks[0] = &t;
-                    my_aggregation_buffer->reserve();
-                    my_aggregation_buffer->unlock(1);
-                    task_to_spawn = my_aggregation_buffer;
-                } else {
-                    my_aggregation_buffer->unlock(0);
-                    detach_aggregation_buffer();
-                    goto publish;
-                }
-            }
+            __TBB_ASSERT(aggregation_buffer_size < aggregation_buffer::buffer_max_size, nullptr);
+            my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
+            my_aggregation_buffer->unlock(aggregation_buffer_size);
+            return;
         }
     }
     
