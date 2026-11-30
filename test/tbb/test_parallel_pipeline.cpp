@@ -719,7 +719,7 @@ static long runEarlyTerminationTest(TerminationMode mode) {
                     [&](Tracked t) -> Tracked {
                         if (t.id == 0) {
                             // Arena has 2 slots, we are wating for 4, to guarantee buffering.
-                            tbb::detail::spin_wait_until_eq(later_visits, 4);
+                            tbb::detail::spin_wait_while(later_visits, [](long visits) { return visits < 4; }, std::memory_order_acquire);
 
                             if (mode == TerminationMode::CancelParallel)
                                 ctx.cancel_group_execution();
