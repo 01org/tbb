@@ -279,6 +279,9 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
     if (my_aggregation_buffer != nullptr) {
         if (my_aggregation_buffer->size.load(std::memory_order_relaxed) == aggregation_buffer::buffer_max_size) {
             detach_aggregation_buffer();
+            my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
+            task_to_spawn = my_aggregation_buffer;
+            goto publish;
         } else {
             std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
 
