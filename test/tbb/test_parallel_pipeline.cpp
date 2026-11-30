@@ -718,7 +718,7 @@ static long runEarlyTerminationTest(TerminationMode mode) {
                 tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::parallel,
                     [&](Tracked t) -> Tracked {
                         if (t.id == 0) {
-                            // Arena has 2 slots, we are wating for 4, to guarantee buffering.
+                            // arena has 2 slots, we are waiting for 4 to guarantee buffering
                             tbb::detail::spin_wait_while(later_visits, [](long visits) { return visits < 4; }, std::memory_order_acquire);
 
                             if (mode == TerminationMode::CancelParallel)
