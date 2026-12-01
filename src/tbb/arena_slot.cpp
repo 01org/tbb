@@ -140,34 +140,7 @@ d1::task* arena_slot::get_task(execution_data_ext& ed, isolation_type isolation)
     __TBB_ASSERT( result || tasks_skipped || is_quiescent_local_task_pool_reset(), nullptr );
 
     if (result && task_accessor::is_aggregation_buffer(*result)) {
-        aggregation_buffer* buffer = static_cast<aggregation_buffer*>(result);
-
-        std::size_t buffer_size = buffer->lock(); // TODO: lock is not really needed, we own the buffer
-        __TBB_ASSERT(buffer_size > 0, nullptr);
-
-        result = buffer->tasks[buffer_size - 1];
-        std::size_t dst_tail = 0;
-
-        if (buffer_size != 1) {
-            // There are tasks to re-spawn
-            dst_tail = prepare_task_pool(buffer_size - 1);
-
-            for (std::size_t i = 0; i < buffer_size - 1; ++i) {
-                __TBB_ASSERT(is_poisoned(task_pool_ptr[dst_tail + i]), nullptr);
-                task_pool_ptr[dst_tail + i] = buffer->tasks[i];
-            }
-        }
-
-        buffer->unlock(0);
-        buffer->release();
-
-        if (buffer_size != 1) {
-            commit_spawned_tasks(dst_tail + buffer_size - 1);
-            if (!is_task_pool_published()) {
-                publish_task_pool();
-            }
-            ed.task_disp->get_thread_data().my_arena->advertise_new_work<arena::work_spawned>();
-        }
+        result = distribute_aggregation_task(*ed.task_disp->get_thread_data().my_arena, *static_cast<aggregation_task*>(result));
     }
 
     return result;
@@ -237,34 +210,7 @@ unlock:
 #endif
 
     if (result && task_accessor::is_aggregation_buffer(*result)) {
-        aggregation_buffer* buffer = static_cast<aggregation_buffer*>(result);
-
-        std::size_t buffer_size = buffer->lock();
-        __TBB_ASSERT(buffer_size > 0, nullptr);
-
-        result = buffer->tasks[buffer_size - 1];
-        std::size_t dst_tail = 0;
-
-        if (buffer_size != 1) {
-            // There are tasks to re-spawn
-            dst_tail = stealer_slot.prepare_task_pool(buffer_size - 1);
-
-            for (std::size_t i = 0; i < buffer_size - 1; ++i) {
-                __TBB_ASSERT(stealer_slot.is_poisoned(task_pool_ptr[dst_tail + i]), nullptr);
-                stealer_slot.task_pool_ptr[dst_tail + i] = buffer->tasks[i];
-            }
-        }
-
-        buffer->unlock(0);
-        buffer->release();
-
-        if (buffer_size != 1) {
-            stealer_slot.commit_spawned_tasks(dst_tail + buffer_size - 1);
-            if (!stealer_slot.is_task_pool_published()) {
-                stealer_slot.publish_task_pool();
-            }
-            a.advertise_new_work<arena::work_spawned>();
-        }
+        result = stealer_slot.distribute_aggregation_task(a, *static_cast<aggregation_task*>(result));
     }
 
     return result;
@@ -276,30 +222,31 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
     d1::task* task_to_spawn = &t;
 
     if (my_aggregation_buffer != nullptr) {
-        if (my_aggregation_buffer->size.load(std::memory_order_relaxed) == aggregation_buffer::buffer_max_size) {
-            detach_aggregation_buffer();
-            my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
-            task_to_spawn = my_aggregation_buffer;
-            goto publish;
-        } else {
-            std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
+        std::size_t aggregation_buffer_size = my_aggregation_buffer->lock();
 
-            __TBB_ASSERT(aggregation_buffer_size < aggregation_buffer::buffer_max_size, nullptr);
-            const bool needs_publishing = (aggregation_buffer_size == 0);
-            my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
+        if (!aggregation_buffer::is_closed(aggregation_buffer_size)) {
+            if (aggregation_buffer_size == aggregation_buffer::buffer_max_size) {
+                my_aggregation_buffer->unlock(aggregation_buffer_size);
+            } else {
+                my_aggregation_buffer->tasks[aggregation_buffer_size++] = &t;
 
-            if (needs_publishing) my_aggregation_buffer->reserve();
+                if (aggregation_buffer_size != 1) {
+                    my_aggregation_buffer->unlock(aggregation_buffer_size);
+                    return;
+                }
 
-            my_aggregation_buffer->unlock(aggregation_buffer_size);
-
-            if (!needs_publishing) return;
-
-            task_to_spawn = my_aggregation_buffer;
-            goto publish;
+                my_aggregation_buffer->reserve();
+                my_aggregation_buffer->unlock(aggregation_buffer_size);
+                task_to_spawn = my_aggregation_buffer;
+                goto publish;
+            }
         }
-    }
-    
-    if (my_aggregation_buffer == nullptr) {
+
+        // Closed or full buffer
+        detach_aggregation_buffer();
+        my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
+        task_to_spawn = my_aggregation_buffer;
+    } else {
         // Check backlog size
         std::intptr_t T = tail.load(std::memory_order_relaxed);
         if (T - (std::intptr_t)my_cached_head >= (std::intptr_t)aggregation_enter_threshold) {
@@ -316,6 +263,74 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
 publish:
     spawn(*task_to_spawn);
     a.advertise_new_work<arena::work_spawned>();
+}
+
+d1::task* arena_slot::distribute_aggregation_task(arena& a, aggregation_task& at) {
+    // Upper bound of uploaded new tasks - one range task per halving and grainsize - 1 individual tasks
+    constexpr std::size_t max_size = (aggregation_buffer::max_size_power - aggregation_buffer::grainsize_power) +
+                                     (aggregation_buffer::grainsize - 1);
+    std::size_t T = prepare_task_pool(max_size);
+    std::size_t pushed = 0; // ?
+
+    auto publish = [&] {
+        if (pushed == 0) return;
+        commit_spawned_tasks(T + pushed);
+        if (!is_task_pool_published()) {
+            publish_task_pool();
+        }
+        a.advertise_new_work<arena::work_spawned>();
+    };
+
+    aggregation_buffer* buffer = nullptr;
+    std::size_t begin = 0, end =0;
+
+    if (at.is_aggregation_buffer()) {
+        // Initial distribution of the buffer itself
+        buffer = static_cast<aggregation_buffer*>(&at);
+        std::size_t buffer_size = buffer->lock();
+        __TBB_ASSERT(!aggregation_buffer::is_closed(buffer_size) && buffer_size > 0, nullptr);
+
+        if (buffer_size <= aggregation_buffer::grainsize) {
+            // Copy individual tasks from the buffer
+            for (std::size_t i = 0; i < buffer_size - 1; ++i) {
+                task_pool_ptr[T + pushed++] = buffer->tasks[i];
+            }
+            d1::task* result = buffer->tasks[buffer_size - 1];
+
+            buffer->unlock(0);
+            buffer->release();
+            publish();
+            return result;
+        }
+        
+        // Close the buffer
+        buffer->unlock(buffer_size | aggregation_buffer::closed_bit);
+        end = buffer_size;
+    } else {
+        // Redistribution of the buffer after halving
+        buffer = at.buffer;
+        begin = at.begin;
+        end = at.end;
+        cache_aligned_deallocate(&at); // TODO: reuse at for first halving
+    }
+
+    // Halving and distribution
+    while (end - begin > aggregation_buffer::grainsize) {
+        std::size_t mid = begin + (end - begin) / 2;
+        buffer->reserve();
+        // TODO: should we use small object pool instead?
+        task_pool_ptr[T + pushed++] = ::new(cache_aligned_allocate(sizeof(aggregation_task))) aggregation_task(buffer, mid, end);
+        end = mid;
+    }
+
+    // Below the grainsize - spawn individual tasks
+    for (std::size_t i = begin; i < end - 1; ++i) {
+        task_pool_ptr[T + pushed++] = buffer->tasks[i];
+    }
+    d1::task* result = buffer->tasks[end - 1];
+    buffer->release();
+    publish();
+    return result;
 }
 
 } // namespace r1

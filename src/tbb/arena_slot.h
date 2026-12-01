@@ -42,33 +42,69 @@ class task_group_context;
 // Arena Slot
 //--------------------------------------------------------------------------------------------------------
 
-struct aggregation_buffer : d1::task {
+struct aggregation_buffer;
+
+struct aggregation_task : d1::task {
+    aggregation_buffer* buffer;
+    std::size_t begin, end;
+
+    aggregation_task(aggregation_buffer* b, std::size_t bg, std::size_t e)
+        : buffer(b), begin(bg), end(e)
+    {
+        task_accessor::set_aggregation_buffer_trait(*this);
+    }
+
+    bool is_aggregation_buffer() const { return buffer == nullptr; }
+
+    d1::task* execute(d1::execution_data&) override {
+        __TBB_ASSERT(false, nullptr);
+        return nullptr;
+    }
+
+    d1::task* cancel(d1::execution_data&) override {
+        __TBB_ASSERT(false, nullptr);
+        return nullptr;
+    }
+};
+
+struct aggregation_buffer : aggregation_task {
+    static constexpr std::size_t grainsize_power = 3;
+    static constexpr std::size_t grainsize = 1 << grainsize_power;
+
     static constexpr std::size_t max_size_power = 7;
     static constexpr std::size_t buffer_max_size = 1 << max_size_power;
     static constexpr std::size_t locked_bit = 1 << (max_size_power + 1);
+    static constexpr std::size_t closed_bit = locked_bit << 1;
 
     std::atomic<std::size_t> size;
     std::atomic<std::size_t> ref_count;
     d1::task* tasks[buffer_max_size];
 
     // TODO: comment why 2
-    aggregation_buffer(d1::task* first_task) : size(1), ref_count(2) {
-        task_accessor::set_aggregation_buffer_trait(*this);
+    aggregation_buffer(d1::task* first_task)
+        : aggregation_task(nullptr, 0, 0), size(1), ref_count(2)
+    {
         tasks[0] = first_task;
     }
+
+    static bool is_closed(std::size_t sz) { return sz & closed_bit; }
 
     std::size_t lock() {
         atomic_backoff backoff;
 
         std::size_t sz = size.load(std::memory_order_relaxed);
 
-        while ((sz & locked_bit) != 0 ||
-               !size.compare_exchange_strong(sz, sz | locked_bit, std::memory_order_acquire, std::memory_order_relaxed))
-        {
+        while (true) {
+            if (is_closed(sz)) return closed_bit;
+            if (!(sz & locked_bit) &&
+                size.compare_exchange_strong(sz, sz | locked_bit, std::memory_order_acquire, std::memory_order_relaxed))
+            {
+                return sz;
+            }
+
             backoff.pause();
             sz = size.load(std::memory_order_relaxed); // TODO: size is reloaded in case of cas, which is unnecessary
         }
-        return sz;
     }
 
     // Executed by both the stealer and the owner
@@ -84,16 +120,6 @@ struct aggregation_buffer : d1::task {
         if (ref_count.fetch_sub(1) == 1) {
             cache_aligned_deallocate(this); // TODO: destructor?
         }
-    }
-
-    d1::task* execute(d1::execution_data&) override {
-        __TBB_ASSERT(false, nullptr);
-        return nullptr;
-    }
-
-    d1::task* cancel(d1::execution_data&) override {
-        __TBB_ASSERT(false, nullptr);
-        return nullptr;
     }
 };
 
@@ -239,6 +265,8 @@ public:
         }
     }
 
+    d1::task* distribute_aggregation_task(arena& a, aggregation_task& at);
+
     //! Spawn newly created tasks
     void spawn_and_notify(arena& a, d1::task& t);
 
@@ -310,8 +338,6 @@ private:
     /** If necessary relocates existing task pointers or grows the ready task deque.
      *  Returns (possible updated) tail index (not accounting for n). **/
     std::size_t prepare_task_pool(std::size_t num_tasks) {
-        my_cached_head = 0;
-
         std::size_t T = tail.load(std::memory_order_relaxed); // mirror
         if ( T + num_tasks <= my_task_pool_size ) {
             return T;
@@ -356,6 +382,7 @@ private:
         else
             fill_with_canary_pattern( T1, tail );
         // Publish the new state.
+        my_cached_head = 0;
         commit_relocated_tasks( T1 );
         // assert_task_pool_valid();
         return T1;
