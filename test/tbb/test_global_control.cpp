@@ -321,7 +321,7 @@ TEST_CASE("Assertion handler compatibility API") {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wtautological-compare"
 #endif
-    // the comparison is not tautological, we checking that the function pointers are equal
+    // The comparison is not tautological; we are checking that the function pointers are equal.
     CHECK_MESSAGE((&tbb::get_assertion_handler == &tbb::ext::get_assertion_handler), "Incorrect compat get_assertion_handler");
     CHECK_MESSAGE((&tbb::set_assertion_handler == &tbb::ext::set_assertion_handler), "Incorrect compat set_assertion_handler");
 #if defined(__GNUC__) || defined(__clang__)
