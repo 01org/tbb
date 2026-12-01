@@ -1,4 +1,5 @@
 # Copyright (c) 2020-2025 Intel Corporation
+# Copyright (c) 2026 UXL Foundation Contributors
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -53,10 +54,10 @@ macro(add_benchmark_target TARGET_NAME TARGET_DEPENDENCIES EXECUTABLE ARGS)
       message(WARNING "AWK tool is not found: no benchmark reports will be composed by ${TARGET_NAME}.")
     else()
       message("AWK tool to compose data reports by ${TARGET_NAME}: ${GAWK}")
-      find_file(TARGET_NAME_FILTER
-        NAMES ${TARGET_NAME}.awk
-        PATHS ${CMAKE_CURRENT_SOURCE_DIR}
-        REQUIRED NO_CACHE)
+      set(TARGET_NAME_FILTER "${CMAKE_CURRENT_SOURCE_DIR}/${TARGET_NAME}.awk")
+      if (NOT EXISTS ${TARGET_NAME_FILTER})
+        message(FATAL_ERROR "AWK filter for ${TARGET_NAME} is not found: ${TARGET_NAME_FILTER}")
+      endif()
       if (WIN32)
         add_custom_target(${TARGET_NAME}
           COMMAND set "PATH=$<TARGET_FILE_DIR:TBB::tbb>\\;$ENV{PATH}" & ${EXECUTABLE} ${ARGS} 2>&1 | ${GAWK} -v run_args="${ARGS}" -f ${TARGET_NAME_FILTER} > ${TARGET_NAME}.csv
