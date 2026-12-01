@@ -35,7 +35,9 @@ public:
 
     bool pause() {
         if (my_backoff.pause()) {
-            my_arena.out_of_work();
+            if (my_arena.out_of_work()) {
+                my_backoff.reset_wait();
+            }
             return true;
         }
 

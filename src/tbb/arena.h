@@ -426,7 +426,7 @@ public:
 #endif
 
     //! Check if there is job anywhere in arena.
-    void out_of_work();
+    bool out_of_work();
 
     //! enqueue a task into starvation-resistance queue
     void enqueue_task(d1::task&, d1::task_group_context&, thread_data&);
