@@ -238,6 +238,7 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
                 my_aggregation_buffer->reserve();
                 my_aggregation_buffer->unlock(aggregation_buffer_size);
                 task_to_spawn = my_aggregation_buffer;
+                a.increase_aggregation_epoch();
                 goto publish;
             }
         }
@@ -246,6 +247,7 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
         detach_aggregation_buffer();
         my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
         task_to_spawn = my_aggregation_buffer;
+        a.increase_aggregation_epoch();
     } else {
         // Check backlog size
         std::intptr_t T = tail.load(std::memory_order_relaxed);
@@ -256,6 +258,7 @@ void arena_slot::spawn_and_notify(arena& a, d1::task& t) {
                 // Hit backlog confirmed: start aggregating
                 my_aggregation_buffer = ::new(cache_aligned_allocate(sizeof(aggregation_buffer))) aggregation_buffer(&t);
                 task_to_spawn = my_aggregation_buffer;
+                a.increase_aggregation_epoch();
             }
         }
     }

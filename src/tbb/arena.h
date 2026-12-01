@@ -294,6 +294,8 @@ struct arena_base : padded<intrusive_list_node> {
     //! Current task pool state and estimate of available tasks amount.
     atomic_flag my_pool_state;
 
+    alignas(max_nfs_size) std::atomic<std::uintptr_t> my_aggregation_epoch{0};
+
     //! The list of local observers attached to this arena.
     observer_list my_observers;
 
@@ -478,6 +480,14 @@ public:
     void set_allotment(unsigned allotment);
 
     int update_concurrency(unsigned concurrency);
+
+    std::uintptr_t aggregation_epoch() {
+        return my_aggregation_epoch.load(std::memory_order_relaxed);
+    }
+
+    void increase_aggregation_epoch() {
+        my_aggregation_epoch.store(my_aggregation_epoch.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    }
 
     std::pair</*min workers = */ int, /*max workers = */ int> update_request(int mandatory_delta, int workers_delta);
 

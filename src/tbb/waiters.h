@@ -31,11 +31,20 @@ inline d1::task* get_self_recall_task(arena_slot& slot);
 
 class waiter_base {
 public:
-    waiter_base(arena& a, int yields_multiplier = 1) : my_arena(a), my_backoff(int(a.my_num_slots), yields_multiplier) {}
+    waiter_base(arena& a, int yields_multiplier = 1)
+        : my_arena(a)
+        , my_seen_aggregation_epoch(a.aggregation_epoch())
+        , my_backoff(int(a.my_num_slots), yields_multiplier)
+    {}
 
     bool pause() {
         if (my_backoff.pause()) {
-            if (!my_arena.out_of_work()) {
+            auto aggregation_epoch = my_arena.aggregation_epoch();
+
+            if (aggregation_epoch != my_seen_aggregation_epoch) {
+                my_seen_aggregation_epoch = aggregation_epoch;
+                my_backoff.reset_wait();
+            } else if (!my_arena.out_of_work()) {
                 my_backoff.reset_wait();
             }
             return true;
@@ -54,6 +63,7 @@ public:
 
 protected:
     arena& my_arena;
+    std::uintptr_t my_seen_aggregation_epoch;
     stealing_loop_backoff my_backoff;
 };
 
