@@ -292,7 +292,15 @@ struct arena_base : padded<intrusive_list_node> {
     std::atomic<bool> my_is_top_priority{false};
 
     //! Current task pool state and estimate of available tasks amount.
-    alignas(max_nfs_size) atomic_flag my_pool_state;
+    atomic_flag my_pool_state;
+
+    alignas(max_nfs_size) std::atomic<std::uintptr_t> my_overproduction_epoch{0};
+
+    std::uintptr_t overproduction_epoch() const { return my_overproduction_epoch.load(std::memory_order_relaxed); }
+
+    void increase_overproduction_epoch() {
+        my_overproduction_epoch.fetch_add(1, std::memory_order_relaxed);
+    }
 
     //! The list of local observers attached to this arena.
     observer_list my_observers;
@@ -524,7 +532,7 @@ void arena::advertise_new_work() {
     }
 }
 
-inline d1::task* arena::steal_task(unsigned arena_index, FastRandom& frnd, execution_data_ext& ed, isolation_type isolation, bool allow_batch) {
+inline d1::task* arena::steal_task(unsigned arena_index, FastRandom& frnd, execution_data_ext& ed, isolation_type isolation) {
     auto slot_num_limit = my_limit.load(std::memory_order_relaxed);
     if (slot_num_limit == 1) {
         // No slots to steal from
@@ -546,12 +554,7 @@ inline d1::task* arena::steal_task(unsigned arena_index, FastRandom& frnd, execu
     if (pool == EmptyTaskPool) {
         return nullptr;
     }
-    if (allow_batch) {
-        t = victim->steal_batch(*this, isolation, k, my_slots[arena_index], ed.affinity_slot);
-    } else {
-        ed.affinity_slot = d1::any_slot;
-        t = victim->steal_task(*this, isolation, k);
-    }
+    t = victim->steal_batch(*this, isolation, k, my_slots[arena_index], ed.affinity_slot);
     if (!t) {
         return nullptr;
     }

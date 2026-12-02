@@ -204,10 +204,6 @@ unlock:
     return result;
 }
 
-inline std::size_t select_batch_max_size(std::size_t sz) {
-    return sz / 2;
-}
-
 d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_t slot_index,
                                   arena_slot& stealer_slot, d1::slot_id& affinity_slot)
 {
@@ -232,9 +228,10 @@ d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_
     }
 
     if ((std::size_t)avail > batch_threshold) {
-        const std::size_t batch_size = ((std::size_t)avail / 2) < max_batch_size
-                                       ? ((std::size_t)avail / 2)
-                                       : max_batch_size;
+        // const std::size_t batch_size = ((std::size_t)avail / 2) < max_batch_size
+        //                                ? ((std::size_t)avail / 2)
+        //                                : max_batch_size;
+        const std::size_t batch_size = batch_threshold;
         const std::size_t old_head = head.fetch_add(batch_size);
         const std::size_t requested_end = old_head + batch_size;
         const std::size_t observed_tail = tail.load(std::memory_order_acquire);
@@ -312,6 +309,8 @@ d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_
                 a.advertise_new_work<arena::work_spawned>();
             }
         }
+
+        a.increase_overproduction_epoch();
         return result;
     }
 
