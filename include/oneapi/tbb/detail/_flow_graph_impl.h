@@ -352,7 +352,7 @@ public:
         // TODO: the "if" condition below is just a work-around to support the concurrent wait
         // mode. The cancellation and exception mechanisms are still broken in this mode.
         // Consider using task group not to re-implement the same functionality.
-        if (!(my_context->traits() & task_group_context::concurrent_wait)) {
+        if (!my_concurrent_wait) {
             my_context->reset();  // consistent with behavior in catch()
         }
     }
@@ -395,6 +395,9 @@ private:
     d1::wait_context_vertex my_wait_context_vertex;
     task_group_context *my_context;
     bool own_context;
+    // Cached at construction: reading my_context->traits() here would race with bind_to()
+    // updating the bit-fields of the context traits on the first task submission.
+    bool my_concurrent_wait;
     bool cancelled;
     bool caught_exception;
     bool my_is_active;
