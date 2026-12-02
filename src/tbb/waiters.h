@@ -42,9 +42,10 @@ public:
             if (overproduction_epoch != my_cached_overproduction_epoch) {
                 my_cached_overproduction_epoch = overproduction_epoch;
                 my_backoff.reset_wait();
+            } else {
+                my_arena.out_of_work();
             }
 
-            my_arena.out_of_work();
             return true;
         }
 
