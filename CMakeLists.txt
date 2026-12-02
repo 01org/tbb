@@ -133,10 +133,14 @@ endif()
 if(APPLE)
 option(TBB_BUILD_APPLE_FRAMEWORKS "Build as Apple Frameworks" OFF)
 endif()
-if (TCM_BUILD)
-  set(TCM_BUILD_OPTION_EXPLICITLY_SET TRUE)
+
+if (DEFINED TCM_BUILD)
+  if (TCM_BUILD)
+    set(TCM_BUILD_OPTION_EXPLICITLY_SET TRUE)
+  endif()
+else()
+  set(TCM_BUILD ON) # Enable Thread Composability Manager (TCM) build
 endif()
-option(TCM_BUILD "Enable Thread Composability Manager (TCM) build" ON)
 
 if (WIN32)
     if (TBB_VERIFY_DEPENDENCY_SIGNATURE)
@@ -149,8 +153,10 @@ if (WIN32)
     else()
         message(STATUS "Dependency signature verification during dynamic linking in run-time is DISABLED")
     endif()
-    option(TBB_VERIFY_DEPENDENCY_SIGNATURE
-        "Verify signature of a dependency during its dynamic linking at run-time on Windows*" OFF)
+    if (NOT DEFINED TBB_VERIFY_DEPENDENCY_SIGNATURE)
+        # Verify signature of a dependency during its dynamic linking at run-time on Windows*
+        set(TBB_VERIFY_DEPENDENCY_SIGNATURE OFF)
+    endif()
 endif()
 
 if (NOT DEFINED BUILD_SHARED_LIBS)
