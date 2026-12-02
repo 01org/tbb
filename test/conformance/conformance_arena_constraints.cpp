@@ -178,8 +178,9 @@ TEST_CASE("Test reserved slots argument in create_numa_task_arenas") {
     // workers won't be able to fully saturate it. Likewise, there can be other constraints imposed
     // on the library (e.g., Linux cgroups) that impact the default number of workers instantiated.
     // So, the test infers the maximum possible number of workers and adjust the test expectations
-    // accordingly.
-    const int max_workers = int(utils::get_platform_max_threads()) - 1;
+    // accordingly. Enqueued tasks are guaranteed a worker ("mandatory concurrency"), so the maximum
+    // possible number of workers has to be at least 1.
+    const int max_workers = std::max(1, int(utils::get_platform_max_threads()) - 1);
 
     for (int reserved_slots = 0; reserved_slots <= expected_numa_concurrency; ++reserved_slots) {
         auto numa_task_arenas = tbb::create_numa_task_arenas({}, reserved_slots);
