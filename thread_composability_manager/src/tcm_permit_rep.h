@@ -26,13 +26,14 @@ typedef uint32_t permit_id_t;
 
 struct thread_data_t {
   std::mutex mutex;
-  std::stack<std::size_t> permits;      // Permits with which a thread is registered.
+  std::stack<permit_id_t> permits; // Permits with which a thread is registered.
 
   // Ring buffer of permits this thread has been once registered with. Used only by the owning
   // thread.
-  static constexpr uint32_t seen_size = 64 / sizeof(permit_id_t); // Aim to fit it into cache line
-  permit_id_t seen[seen_size] = {0};
-  uint32_t seen_position{0};
+  uint8_t seen_position{0};
+  /* uint8_t reserved[3]; */
+  static constexpr uint8_t seen_size = 64 / sizeof(permit_id_t) - sizeof(seen_position);
+  permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
 };
 
 struct thread_owning_data_t {
