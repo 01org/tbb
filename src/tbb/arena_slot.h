@@ -37,6 +37,7 @@ namespace r1 {
 
 class arena;
 class task_group_context;
+class waiter_base;
 
 //--------------------------------------------------------------------------------------------------------
 // Arena Slot
@@ -152,7 +153,7 @@ public:
 
     //! Steal task from slot's ready pool
     d1::task* steal_task(arena&, isolation_type, std::size_t);
-    d1::task* steal_batch(arena&, isolation_type, std::size_t, arena_slot&, d1::slot_id&);
+    d1::task* steal_batch(arena&, isolation_type, std::size_t, arena_slot&, d1::slot_id&, waiter_base&);
 
     //! Some thread is now the owner of this slot
     void occupy() {

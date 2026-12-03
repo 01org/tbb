@@ -33,22 +33,28 @@ class waiter_base {
 public:
     waiter_base(arena& a, int yields_multiplier = 1)
         : my_arena(a)
-        , my_cached_overproduction_epoch(a.overproduction_epoch())
+        // , my_cached_overproduction_epoch(a.overproduction_epoch())
         , my_backoff(int(a.my_num_slots), yields_multiplier) {}
 
     bool pause() {
-        if (my_backoff.pause()) {
-            auto overproduction_epoch = my_arena.overproduction_epoch();
-            if (overproduction_epoch != my_cached_overproduction_epoch) {
-                my_cached_overproduction_epoch = overproduction_epoch;
-                my_backoff.reset_wait();
-            } else {
-                my_arena.out_of_work();
-            }
+        // if (my_backoff.pause()) {
+        //     auto overproduction_epoch = my_arena.overproduction_epoch();
+        //     if (overproduction_epoch != my_cached_overproduction_epoch) {
+        //         my_cached_overproduction_epoch = overproduction_epoch;
+        //         my_backoff.reset_wait();
+        //     } else {
+        //         my_arena.out_of_work();
+        //     }
 
+        //     return true;
+        // }
+
+        // return false;
+
+        if (my_backoff.pause()) {
+            my_arena.out_of_work();
             return true;
         }
-
         return false;
     }
 

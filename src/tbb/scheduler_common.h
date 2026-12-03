@@ -65,6 +65,7 @@ class mail_inbox;
 class mail_outbox;
 class market;
 class observer_proxy;
+class waiter_base;
 
 enum task_stream_accessor_type { front_accessor = 0, back_nonnull_accessor };
 template<task_stream_accessor_type> class task_stream;
@@ -754,7 +755,7 @@ public:
                                       unsigned& /*hint_for_stream*/, isolation_type,
                                       bool /*critical_allowed*/);
     d1::task* steal_or_get_critical(execution_data_ext&, arena&, unsigned /*arena_index*/, FastRandom&,
-                                isolation_type, bool /*critical_allowed*/);
+                                isolation_type, bool /*critical_allowed*/, waiter_base&);
 
 #if __TBB_RESUMABLE_TASKS
     /* [[noreturn]] */ void co_local_wait_for_all() noexcept;

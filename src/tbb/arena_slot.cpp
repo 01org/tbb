@@ -18,6 +18,7 @@
 #include "arena_slot.h"
 #include "arena.h"
 #include "thread_data.h"
+#include "task_dispatcher.h"
 
 namespace tbb {
 namespace detail {
@@ -205,16 +206,23 @@ unlock:
 }
 
 d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_t slot_index,
-                                  arena_slot& stealer_slot, d1::slot_id& affinity_slot)
+                                  arena_slot& stealer_slot, d1::slot_id& affinity_slot,
+                                  waiter_base& waiter)
 {
     static constexpr std::size_t batch_threshold = 50;
-    static constexpr std::size_t max_batch_size = 128;
+    // static constexpr std::size_t max_batch_size = 128;
 
     affinity_slot = d1::any_slot;
 
     d1::task** victim_pool = lock_task_pool<pool_bounded_wait>();
 
-    if (victim_pool == LockedTaskPool || victim_pool == EmptyTaskPool) {
+    if (victim_pool == LockedTaskPool) {
+        // TODO: comment
+        waiter.reset_wait();
+        return nullptr;
+    }
+
+    if (victim_pool == EmptyTaskPool) {
         return nullptr;
     }
 
@@ -228,7 +236,7 @@ d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_
     }
 
     if ((std::size_t)avail > batch_threshold) {
-        // const std::size_t batch_size = ((std::size_t)avail / 2) < max_batch_size
+        // const std::size_t batch_size = ((tsd::size_t)avail / 2) < max_batch_size
         //                                ? ((std::size_t)avail / 2)
         //                                : max_batch_size;
         const std::size_t batch_size = batch_threshold;
@@ -249,7 +257,7 @@ d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_
             head.store(end, std::memory_order_relaxed);
         }
 
-        d1::task* buffer[max_batch_size];
+        d1::task* buffer[batch_size];
         std::size_t buffer_size = 0;
 
         for (std::size_t i = old_head; i < end; ++i) {
@@ -310,7 +318,7 @@ d1::task* arena_slot::steal_batch(arena& a, isolation_type isolation, std::size_
             }
         }
 
-        a.increase_overproduction_epoch();
+        // a.increase_overproduction_epoch();
         return result;
     }
 

@@ -294,13 +294,13 @@ struct arena_base : padded<intrusive_list_node> {
     //! Current task pool state and estimate of available tasks amount.
     atomic_flag my_pool_state;
 
-    alignas(max_nfs_size) std::atomic<std::uintptr_t> my_overproduction_epoch{0};
+    // alignas(max_nfs_size) std::atomic<std::uintptr_t> my_overproduction_epoch{0};
 
-    std::uintptr_t overproduction_epoch() const { return my_overproduction_epoch.load(std::memory_order_relaxed); }
+    // std::uintptr_t overproduction_epoch() const { return my_overproduction_epoch.load(std::memory_order_relaxed); }
 
-    void increase_overproduction_epoch() {
-        my_overproduction_epoch.fetch_add(1, std::memory_order_relaxed);
-    }
+    // void increase_overproduction_epoch() {
+    //     my_overproduction_epoch.fetch_add(1, std::memory_order_relaxed);
+    // }
 
     //! The list of local observers attached to this arena.
     observer_list my_observers;
@@ -422,7 +422,7 @@ public:
     template<arena::new_work_type work_type> void advertise_new_work();
 
     //! Attempts to steal a task from a randomly chosen arena slot
-    d1::task* steal_task(unsigned arena_index, FastRandom& frnd, execution_data_ext& ed, isolation_type isolation);
+    d1::task* steal_task(unsigned arena_index, FastRandom& frnd, execution_data_ext& ed, isolation_type isolation, waiter_base&);
 
     //! Get a task from a global starvation resistant queue
     template<task_stream_accessor_type accessor>
@@ -532,7 +532,7 @@ void arena::advertise_new_work() {
     }
 }
 
-inline d1::task* arena::steal_task(unsigned arena_index, FastRandom& frnd, execution_data_ext& ed, isolation_type isolation) {
+inline d1::task* arena::steal_task(unsigned arena_index, FastRandom& frnd, execution_data_ext& ed, isolation_type isolation, waiter_base& waiter) {
     auto slot_num_limit = my_limit.load(std::memory_order_relaxed);
     if (slot_num_limit == 1) {
         // No slots to steal from
@@ -554,7 +554,7 @@ inline d1::task* arena::steal_task(unsigned arena_index, FastRandom& frnd, execu
     if (pool == EmptyTaskPool) {
         return nullptr;
     }
-    t = victim->steal_batch(*this, isolation, k, my_slots[arena_index], ed.affinity_slot);
+    t = victim->steal_batch(*this, isolation, k, my_slots[arena_index], ed.affinity_slot, waiter);
     if (!t) {
         return nullptr;
     }
