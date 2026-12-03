@@ -199,7 +199,7 @@ unsigned numa_node_count() {
     return 2;
 }
 
-size_t DefaultSystemPageSize() {
+size_t default_page_size() {
     return 4*1024;
 }
 
@@ -212,7 +212,7 @@ size_t DefaultSystemPageSize() {
 //! \brief \ref error_guessing
 TEST_CASE("allocate_interleaved with failed syscall") {
     // use non-default value to not call numa_interleave_memory under Linux
-    size_t per_chunk = 2*4*1024;
+    size_t per_chunk = 2*tbb::info::default_page_size();
     tbb::detail::d1::numa_node_id nodes_ids_array[] = {0, 0};
     tbb::detail::d1::numa_node_id *nodes_ids = nodes_ids_array;
 

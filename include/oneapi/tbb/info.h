@@ -81,6 +81,9 @@ TBB_EXPORT void __TBB_EXPORTED_FUNC fill_core_type_indices(int* index_array, int
 
 TBB_EXPORT int __TBB_EXPORTED_FUNC constraints_default_concurrency(const d1::constraints& c, intptr_t reserved = 0);
 TBB_EXPORT int __TBB_EXPORTED_FUNC constraints_threads_per_core(const d1::constraints& c, intptr_t reserved = 0);
+
+//! Returns OS regular memory page size
+TBB_EXPORT size_t __TBB_EXPORTED_FUNC default_page_size();
 } // namespace r1
 
 namespace d1 {
@@ -171,6 +174,7 @@ using detail::d1::numa_nodes;
 using detail::d1::core_types;
 
 using detail::d1::default_concurrency;
+using detail::r1::default_page_size;
 } // namespace info
 } // namespace v1
 

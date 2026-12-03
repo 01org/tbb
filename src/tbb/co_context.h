@@ -306,7 +306,7 @@ inline void destroy_coroutine(coroutine_type& c) {
 #else // !__TBB_RESUMABLE_TASKS_USE_THREADS
 
 inline void create_coroutine(coroutine_type& c, std::size_t stack_size, void* arg) {
-    const std::size_t REG_PAGE_SIZE = governor::default_page_size();
+    const std::size_t REG_PAGE_SIZE = tbb::info::default_page_size();
     const std::size_t page_aligned_stack_size = align_to_greater_or_equal(stack_size, REG_PAGE_SIZE);
     const std::size_t protected_stack_size = page_aligned_stack_size + 2 * REG_PAGE_SIZE;
 
@@ -358,7 +358,7 @@ inline void swap_coroutine(coroutine_type& prev_coroutine, coroutine_type& new_c
 }
 
 inline void destroy_coroutine(coroutine_type& c) {
-    const std::size_t REG_PAGE_SIZE = governor::default_page_size();
+    const std::size_t REG_PAGE_SIZE = info::default_page_size();
     // Free stack memory with guarded pages
     munmap((void*)((std::uintptr_t)c.my_stack - REG_PAGE_SIZE), c.my_stack_size + 2 * REG_PAGE_SIZE);
     // Clear the stack state afterwards

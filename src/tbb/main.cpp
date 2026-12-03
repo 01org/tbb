@@ -134,7 +134,7 @@ void DoOneTimeInitialization() {
         // Force processor groups support detection
         governor::default_num_threads();
         // Force OS regular page size detection
-        governor::default_page_size();
+        info::default_page_size();
         PrintExtraVersionInfo( "TOOLS SUPPORT", itt_present ? "enabled" : "disabled" );
         __TBB_InitOnce::InitializationDone = true;
     }

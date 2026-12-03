@@ -77,11 +77,6 @@ public:
         static unsigned num_threads = AvailableHwConcurrency();
         return num_threads;
     }
-    static std::size_t default_page_size () {
-        // Caches the size of OS regular memory page
-        static std::size_t page_size = DefaultSystemPageSize();
-        return page_size;
-    }
     static void one_time_init();
     //! Processes scheduler initialization request (possibly nested) in an external thread
     /** If necessary creates new instance of arena and/or local scheduler.

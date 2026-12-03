@@ -184,6 +184,7 @@ export namespace tbb {
         using tbb::v1::info::numa_nodes;
         using tbb::v1::info::core_types;
         using tbb::v1::info::default_concurrency;
+        using tbb::v1::info::default_page_size;
     } // namespace info
 
     // Exceptions

@@ -78,9 +78,6 @@ inline int AvailableHwConcurrency() {
 }
 #endif /* __TBB_HardwareConcurrency */
 
-//! Returns OS regular memory page size
-size_t DefaultSystemPageSize();
-
 //! Returns number of processor groups in the current OS configuration.
 /** AvailableHwConcurrency must be called at least once before calling this method. **/
 int NumberOfProcessorGroups();

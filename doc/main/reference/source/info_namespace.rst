@@ -27,6 +27,8 @@ Interfaces to query information about execution environment.
             int default_concurrency(task_arena::constraints c);
             int default_concurrency(numa_node_id id = oneapi::tbb::task_arena::automatic);
 
+            size_t default_page_size();
+
             // Preview feature: Core Type Selector for task_arena
             template <typename Selector>
             int default_concurrency(task_arena::constraints c, Selector a_selector);
@@ -67,6 +69,10 @@ Functions
 
     Returns concurrency level of the given NUMA node. If argument is not specified, returns default
     concurrency level for current library configuration.
+
+.. cpp:function:: size_t default_page_size()
+
+    Returns OS regular memory page size in bytes.
 
 Preview Features
 ----------------

@@ -96,7 +96,7 @@ bool is_args_valid(size_t bytes, const tbb::detail::d1::numa_node_id *nodes_ids,
                  size_t bytes_per_chunk) {
     if (bytes == 0) // to be consistent with mmap
         return false;
-    if (bytes_per_chunk % governor::default_page_size() != 0)
+    if (bytes_per_chunk % info::default_page_size() != 0)
         return false;
     // nodes_ids and nodes_count must be consistent with each other,
     // i.e. either nodes_ids is nullptr and nodes_count is 0 or vice versa
@@ -127,7 +127,7 @@ static const int *common_init(size_t bytes, const tbb::detail::d1::numa_node_id 
         return nullptr;
 
     if (!bytes_per_chunk)
-        bytes_per_chunk = governor::default_page_size();
+        bytes_per_chunk = info::default_page_size();
     const int *nodes = nodes_count ? nodes_ids : get_numa_nodes_indexes();
     if (!nodes_count)
         nodes_count = numa_node_count();
@@ -166,12 +166,13 @@ void *__TBB_EXPORTED_FUNC allocate_interleaved(size_t bytes,
         __TBB_ASSERT_EX(ret == 0, "munmap failed");
     };
     std::unique_ptr<void, decltype(unmap)> data_holder(base_addr, unmap);
+    size_t page_size = info::default_page_size();
 
     // For chunk size equal to page size and all nodes being different we can place memory right to
     // the appropriate NUMA nodes with a single system call, otherwise we need to touch each page
     // from current thread and only then move them.
     // Another case is allocation from a single NUMA node, in this case bytes_per_chunk is irrelevant.
-    if ((bytes_per_chunk == governor::default_page_size() && nodes_count <= numa_node_count())
+    if ((bytes_per_chunk == page_size && nodes_count <= numa_node_count())
          || nodes_count == 1) {
         auto bitmask_free = [](struct bitmask *m) {
             numa_bitmask_free_ptr(m);
@@ -204,18 +205,18 @@ void *__TBB_EXPORTED_FUNC allocate_interleaved(size_t bytes,
         return nullptr;
 
     // touch each page, otherwise move_pages() will fail with EFAULT
-    for (size_t i = 0; i < bytes; i += governor::default_page_size())
+    for (size_t i = 0; i < bytes; i += page_size)
         base_addr[i] = 0;
 
-    size_t count_pages = (bytes + governor::default_page_size() - 1) / governor::default_page_size();
+    size_t count_pages = (bytes + page_size - 1) / page_size;
     std::unique_ptr<void *[]> pages(new void *[count_pages]);
     std::unique_ptr<int[]> nodes_per_page(new int[count_pages]);
     std::unique_ptr<int[]> status(new int[count_pages]);
 
     char *end_ptr = base_addr + bytes;
     // move_pages() has no length parameter, so moving must be done per page
-    for (char *ptr = base_addr; ptr < end_ptr; ptr += governor::default_page_size()) {
-        size_t page_idx = (ptr - base_addr) / governor::default_page_size();
+    for (char *ptr = base_addr; ptr < end_ptr; ptr += page_size) {
+        size_t page_idx = (ptr - base_addr) / page_size;
         size_t stride_idx = (ptr - base_addr) / bytes_per_chunk;
         pages[page_idx] = ptr;
         nodes_per_page[page_idx] = nodes[stride_idx % nodes_count];
@@ -246,7 +247,7 @@ void *__TBB_EXPORTED_FUNC allocate_interleaved(size_t bytes,
                               PAGE_READWRITE);
 
     // for VirtualAlloc2 it must be a multiple of the page size
-    bytes = align_to_greater_or_equal(bytes, governor::default_page_size());
+    bytes = align_to_greater_or_equal(bytes, info::default_page_size());
     char* base_addr =
         reinterpret_cast<char*>(VirtualAlloc2_ptr(/*Process=*/nullptr, /*BaseAddress=*/nullptr, bytes,
                                                   MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS,
@@ -285,7 +286,7 @@ void *__TBB_EXPORTED_FUNC allocate_interleaved(size_t bytes,
 
         // commit the pages to the preferred node
         size_t chunk_size = min(bytes_per_chunk, bytes - curr_size);
-        __TBB_ASSERT(chunk_size % governor::default_page_size() == 0,
+        __TBB_ASSERT(chunk_size % info::default_page_size() == 0,
                      "chunk_size is a multiple of the page size, because bytes is aligned to page size "
                      "and bytes_per_chunk is a multiple of page size");
         PVOID result = VirtualAlloc2_ptr(nullptr, base_addr + curr_size, chunk_size,
