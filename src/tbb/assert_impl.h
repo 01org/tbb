@@ -42,7 +42,7 @@ namespace detail {
 namespace r1 {
 #endif
 
-// Do not move the definition into the assertion_failure_impl function because it will require
+// Do not move the definition into the assertion_failure_default function because it will require
 // "magic statics". It will bring a dependency on C++ runtime on some platforms while assert_impl.h
 // is reused in tbbmalloc that should not depend on C++ runtime. For the same reason, we cannot use
 // std::call_once here.
