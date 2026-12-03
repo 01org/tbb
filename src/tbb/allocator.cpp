@@ -128,6 +128,8 @@ static const dynamic_link_descriptor MallocLinkTable[] = {
 #error Unknown OS
 #endif
 
+static bool reentered_during_initialization = false; // written only by the initializing thread (see below)
+
 //! Initialize the allocation/free handler pointers.
 /** Caller is responsible for ensuring this routine is called exactly once.
     The routine attempts to dynamically link with the TBB memory allocator.
@@ -135,6 +137,10 @@ static const dynamic_link_descriptor MallocLinkTable[] = {
 void initialize_handler_pointers() {
     __TBB_ASSERT(allocate_handler == &initialize_allocate_handler, nullptr);
     bool success = dynamic_link(MALLOCLIB_NAME, MallocLinkTable, 4);
+    if (success && reentered_during_initialization) {
+        // Blocks were already handed out by the standard allocator during the nested call; keep using it.
+        success = false;
+    }
     if(!success) {
         // If unsuccessful, set the handlers to the default routines.
         // This must be done now, and not before FillDynamicLinks runs, because if other
@@ -153,8 +159,34 @@ void initialize_handler_pointers() {
 }
 
 static std::once_flag initialization_state;
+
+// Re-entrancy guard for the one-time initialization (qnx-ports/build-files#344).
+// initialize_handler_pointers() calls dlopen("libtbbmalloc"). Some loaders (QNX 8.0) run constructors of other,
+// not-yet-initialized libraries from inside that dlopen; if such a constructor allocates through TBB, the same thread
+// re-enters std::call_once while it is still in progress and blocks forever. We detect that same-thread re-entry,
+// serve the nested request from the standard allocator, and make the outer initialization settle on the standard
+// allocator too, so every block is later freed by the allocator that produced it. Other threads still wait in
+// std::call_once as before; only the initializing thread can observe initialization_in_progress == true.
+static thread_local bool initialization_in_progress = false;
+
+static void initialize_handler_pointers_guarded() {
+    initialization_in_progress = true;
+    initialize_handler_pointers();
+    initialization_in_progress = false;
+}
+
+//! Returns false if called re-entrantly from inside the initialization on the same thread.
+static bool initialize_cache_aligned_allocator_checked() {
+    if (initialization_in_progress) {
+        reentered_during_initialization = true;
+        return false;
+    }
+    std::call_once(initialization_state, &initialize_handler_pointers_guarded);
+    return true;
+}
+
 void initialize_cache_aligned_allocator() {
-    std::call_once(initialization_state, &initialize_handler_pointers);
+    initialize_cache_aligned_allocator_checked();
 }
 
 //! Executed on very first call through allocate_handler
@@ -167,14 +199,14 @@ void initialize_cache_aligned_allocator() {
 
     Therefore, initialize_allocate_handler() is not called in the current library implementation. */
 static void* initialize_allocate_handler(std::size_t size) {
-    initialize_cache_aligned_allocator();
+    if (!initialize_cache_aligned_allocator_checked()) return std::malloc(size);
     __TBB_ASSERT(allocate_handler != &initialize_allocate_handler, nullptr);
     return (*allocate_handler)(size);
 }
 
 //! Executed on very first call through cache_aligned_allocate_handler
 static void* initialize_cache_aligned_allocate_handler(std::size_t bytes, std::size_t alignment) {
-    initialize_cache_aligned_allocator();
+    if (!initialize_cache_aligned_allocator_checked()) return std_cache_aligned_allocate(bytes, alignment);
     __TBB_ASSERT(cache_aligned_allocate_handler != &initialize_cache_aligned_allocate_handler, nullptr);
     return (*cache_aligned_allocate_handler)(bytes, alignment);
 }
@@ -207,6 +239,10 @@ void* __TBB_EXPORTED_FUNC cache_aligned_allocate(std::size_t size) {
 }
 
 void __TBB_EXPORTED_FUNC cache_aligned_deallocate(void* p) {
+    if (!cache_aligned_deallocate_handler && initialization_in_progress) { // nested free during re-entrant init
+        std_cache_aligned_deallocate(p);
+        return;
+    }
     __TBB_ASSERT(cache_aligned_deallocate_handler, "Initialization has not been yet.");
     (*cache_aligned_deallocate_handler)(p);
 }
@@ -266,6 +302,7 @@ void* __TBB_EXPORTED_FUNC allocate_memory(std::size_t size) {
 
 void __TBB_EXPORTED_FUNC deallocate_memory(void* p) {
     if (p) {
+        if (!deallocate_handler && initialization_in_progress) { std::free(p); return; } // nested free during init
         __TBB_ASSERT(deallocate_handler, "Initialization has not been yet.");
         (*deallocate_handler)(p);
     }

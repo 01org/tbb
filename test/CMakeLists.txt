@@ -504,6 +504,34 @@ if (TARGET TBB::tbb)
         endif()
     endif()
 
+    if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_SHARED_LIBS AND TARGET TBB::tbbmalloc)
+        # The allocator library is replaced by a stand-in whose constructor allocates through TBB, to check that the
+        # one-time initialization of the allocator handlers tolerates a nested allocation on the same thread.
+        add_library(reentrant_init_fake_malloc SHARED ${CMAKE_CURRENT_SOURCE_DIR}/tbb/reentrant_init_fake_malloc.cpp)
+        target_include_directories(reentrant_init_fake_malloc PRIVATE
+            $<TARGET_PROPERTY:TBB::tbb,INTERFACE_INCLUDE_DIRECTORIES>)
+        target_link_libraries(reentrant_init_fake_malloc PRIVATE TBB::tbb)
+        set_target_properties(reentrant_init_fake_malloc PROPERTIES
+            PREFIX ""
+            SUFFIX ""
+            DEBUG_POSTFIX ""
+            OUTPUT_NAME "$<TARGET_SONAME_FILE_NAME:TBB::tbbmalloc>"
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reentrant_init_fake_malloc")
+        # TBB looks for the allocator library next to libtbb first, so the stand-in goes into a directory with its own
+        # copy of libtbb, and the test is pointed at that directory through LD_LIBRARY_PATH.
+        add_custom_command(TARGET reentrant_init_fake_malloc POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TBB::tbb>
+                $<TARGET_FILE_DIR:reentrant_init_fake_malloc>/$<TARGET_SONAME_FILE_NAME:TBB::tbb>)
+        tbb_add_test(SUBDIR tbb NAME test_allocator_reentrant_init DEPENDENCIES TBB::tbb)
+        add_dependencies(test_allocator_reentrant_init reentrant_init_fake_malloc)
+        target_compile_definitions(test_allocator_reentrant_init PRIVATE
+            "FAKE_MALLOCLIB_NAME=\"$<TARGET_SONAME_FILE_NAME:TBB::tbbmalloc>\"")
+        target_link_libraries(test_allocator_reentrant_init PRIVATE ${CMAKE_DL_LIBS})
+        set_property(TEST test_allocator_reentrant_init APPEND PROPERTY ENVIRONMENT
+            "LD_LIBRARY_PATH=${CMAKE_CURRENT_BINARY_DIR}/reentrant_init_fake_malloc")
+        set_tests_properties(test_allocator_reentrant_init PROPERTIES TIMEOUT 120)
+    endif()
+
     tbb_add_test(SUBDIR tbb NAME test_numa_allocation_whitebox)
     target_include_directories(test_numa_allocation_whitebox PRIVATE
         $<TARGET_PROPERTY:TBB::tbb,INTERFACE_INCLUDE_DIRECTORIES>)
