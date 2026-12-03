@@ -539,6 +539,7 @@ inline graph::graph() : my_wait_context_vertex(0), my_nodes(nullptr), my_nodes_l
     cancelled = false;
     caught_exception = false;
     my_context = new (r1::cache_aligned_allocate(sizeof(task_group_context))) task_group_context(FLOW_TASKS);
+    my_concurrent_wait = (my_context->traits() & task_group_context::concurrent_wait) != 0;
     fgt_graph(this);
     my_is_active = true;
 }
@@ -549,6 +550,7 @@ inline graph::graph(task_group_context& use_this_context) :
     own_context = false;
     cancelled = false;
     caught_exception = false;
+    my_concurrent_wait = (my_context->traits() & task_group_context::concurrent_wait) != 0;
     fgt_graph(this);
     my_is_active = true;
 }
