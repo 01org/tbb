@@ -52,7 +52,7 @@ public:
         // return false;
 
         if (my_backoff.pause()) {
-            my_arena.out_of_work();
+            if (!my_arena.out_of_work()) reset_wait();
             return true;
         }
         return false;

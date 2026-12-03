@@ -375,7 +375,7 @@ bool arena::has_tasks() {
     return tasks_are_available;
 }
 
-void arena::out_of_work() {
+bool arena::out_of_work() {
     // We should try unset my_pool_state first due to keep arena invariants in consistent state
     // Otherwise, we might have my_pool_state = false and my_mandatory_concurrency = true that is broken invariant
     bool disable_mandatory = my_mandatory_concurrency.try_clear_if([this] { return !has_enqueued_tasks(); });
@@ -391,6 +391,8 @@ void arena::out_of_work() {
         }
         request_workers(mandatory_delta, workers_delta);
     }
+
+    return release_workers;
 }
 
 void arena::set_top_priority(bool is_top_priority) {
