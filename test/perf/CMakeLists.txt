@@ -22,7 +22,8 @@
 # headers and library of this build (or of the external package, with
 # TBB_FIND_PACKAGE), so limiter_impl measures whichever implementation that is.
 #
-# offset_puts and pipeline are single executables that run both implementations side by side.
+# offset_puts, pipeline and philosophers are single executables that run both implementations
+# side by side.
 
 set(TBB_TEST_PERF_TREE "" CACHE STRING
     "Label recorded as the oneTBB tree in perf benchmark output (default: git branch@sha of this source tree)")
@@ -166,11 +167,14 @@ tbb_add_workflow_runner_test(NAME perf_workflow_runner_jn_impl_rejecting_refuses
                              VARIANT jn_impl_rejecting INPUT synthetic_no_resources.json
                              PASS_REGEX "no algorithm in this workflow declares a resource")
 
-# offset_puts and pipeline compare jn_composite_node and resource_limited_node within a single
-# binary, so it is built once rather than per variant. It uses only
-# resource_common.h and turns on the resource-limiting preview itself.
+# offset_puts, pipeline and philosophers each compare the join-based resource_composite_node
+# and resource_limited_node within a single binary, so each is built once rather than per
+# variant. They use only resource_common.h and turn on the resource-limiting preview themselves.
 add_executable(offset_puts ${CMAKE_CURRENT_SOURCE_DIR}/resource_limiter/offset_puts/offset_puts.cpp)
 tbb_perf_configure_target(offset_puts)
 
 add_executable(pipeline ${CMAKE_CURRENT_SOURCE_DIR}/resource_limiter/pipeline/pipeline.cpp)
 tbb_perf_configure_target(pipeline)
+
+add_executable(philosophers ${CMAKE_CURRENT_SOURCE_DIR}/resource_limiter/philosophers/philosophers.cpp)
+tbb_perf_configure_target(philosophers)
