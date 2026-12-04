@@ -14,17 +14,25 @@
 #include <memory>
 #include <mutex>
 #include <stack>
-#include <unordered_set>
 
 #include "tcm/types.h"
 
 namespace tcm {
 namespace internal {
 
+constexpr uint8_t cache_line_size = 64;
+
+typedef uint32_t permit_id_t;
+
 struct thread_data_t {
-  std::mutex mutex{};
-  std::stack<std::size_t> permits{};      // Permits with which a thread is registered.
-  std::unordered_set<std::size_t> seen{}; // Permits this thread has been once registered with.
+  // Ring buffer of permits this thread has been once registered with. Used only by the owning
+  // thread.
+  static constexpr uint8_t seen_size = cache_line_size / sizeof(permit_id_t);
+  alignas(cache_line_size) permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
+  uint8_t seen_position{0};
+
+  std::mutex mutex;
+  std::stack<permit_id_t> permits; // Permits with which a thread is registered.
 };
 
 struct thread_owning_data_t {
@@ -57,10 +65,10 @@ struct tcm_permit_data_t {
 
 extern "C" {
 
-typedef uint64_t tcm_permit_epoch_t;
+typedef uint32_t tcm_permit_epoch_t;
 
 struct tcm_permit_rep_t {
-  const std::size_t permit_id{0}; // Unique permit identifier
+  const tcm::internal::permit_id_t permit_id{0}; // Unique permit identifier
   std::atomic<tcm_permit_epoch_t> epoch{0};
   tcm_permit_request_t request{}; // Holds latest corresponding request
   tcm_permit_data_t data{};
