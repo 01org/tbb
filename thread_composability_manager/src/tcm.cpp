@@ -1186,7 +1186,7 @@ public:
 
   void determine_nested_permit(tcm_permit_handle_t& ph) {
     bool is_nested = false;
-    const std::size_t permit_id = ph->permit_id;
+    const permit_id_t permit_id = ph->permit_id;
     thread_data_t& td = thread_data(tls);
     {
         std::lock_guard<std::mutex> lock(td.mutex);
@@ -1646,7 +1646,7 @@ public:
       __TCM_PROFILE_THIS_FUNCTION();
       __TCM_ASSERT(ph, "Invalid permit handle");
       tcm_result_t status = TCM_RESULT_SUCCESS;
-      const std::size_t permit_id = ph->permit_id;
+      const permit_id_t permit_id = ph->permit_id;
       thread_owning_data_t& pr = ph->data.threads_data;
       std::lock_guard<std::mutex> lock(pr.mutex);
       for (std::weak_ptr<thread_data_t>& e : pr.thread_data) {
