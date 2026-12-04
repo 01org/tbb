@@ -1599,7 +1599,7 @@ public:
           td_ptr->permits.push(ph->permit_id);  // Actual thread registration
       }
 
-      uint32_t* seen_start = td_ptr->seen, *seen_end = seen_start + td_ptr->seen_size;
+      permit_id_t* seen_start = td_ptr->seen, *seen_end = seen_start + td_ptr->seen_size;
       const bool is_first_registration = std::find(seen_start, seen_end, ph->permit_id) == seen_end;
       if (is_first_registration) {
           *(seen_start + td_ptr->seen_position) = ph->permit_id;
