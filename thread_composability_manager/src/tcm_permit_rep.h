@@ -14,7 +14,6 @@
 #include <memory>
 #include <mutex>
 #include <stack>
-#include <type_traits>
 
 #include "tcm/types.h"
 

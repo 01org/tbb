@@ -1602,17 +1602,19 @@ public:
       permit_id_t* seen_start = td_ptr->seen, *seen_end = seen_start + td_ptr->seen_size;
       const bool is_first_registration = std::find(seen_start, seen_end, ph->permit_id) == seen_end;
       if (is_first_registration) {
+          {
+              // This thread registers with this permit presumably for the first time, let the
+              // permit's data know about its thread local
+              thread_owning_data_t& pr = ph->data.threads_data;
+              std::lock_guard<std::mutex> lock(pr.mutex);
+              if (std::find_if(pr.thread_data.cbegin(), pr.thread_data.cend(),
+                               [&td_ptr] (const std::weak_ptr<thread_data_t>& td) {
+                                   return td.lock().get() == td_ptr;
+                               }) == pr.thread_data.cend())
+                  pr.thread_data.emplace_back(std::weak_ptr<thread_data_t>(td_sp));
+          }
           *(seen_start + td_ptr->seen_position) = ph->permit_id;
           ++td_ptr->seen_position %= td_ptr->seen_size;
-          // This thread registers with this permit presumably for the first time, let the permit's
-          // data know about its thread local
-          thread_owning_data_t& pr = ph->data.threads_data;
-          std::lock_guard<std::mutex> lock(pr.mutex);
-          if (std::find_if(pr.thread_data.cbegin(), pr.thread_data.cend(),
-                           [&td_ptr] (const std::weak_ptr<thread_data_t>& td) {
-                               return td.lock().get() == td_ptr;
-                           }) == pr.thread_data.cend())
-              pr.thread_data.emplace_back(std::weak_ptr<thread_data_t>(td_sp));
       }
 #if TCM_USE_ASSERT
       else {
