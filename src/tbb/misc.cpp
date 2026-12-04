@@ -153,7 +153,7 @@ assertion_handler_type __TBB_EXPORTED_FUNC get_assertion_handler() noexcept {
 #endif
 
 size_t __TBB_EXPORTED_FUNC default_page_size() {
-static size_t size = [](){
+    static size_t size = [](){
 #if _WIN32 || _WIN64
         SYSTEM_INFO si;
         GetSystemInfo(&si);
