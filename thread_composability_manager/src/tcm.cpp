@@ -135,12 +135,12 @@ using ThreadComposabilityManager = internal::ThreadComposabilityFairBalance;
 class theTCM {
     static ThreadComposabilityManager* tcm_ptr;
     static std::size_t reference_count;
-    static std::atomic<uint32_t> num_unique_permits; // Number of unique permits IDs issued.
+    static std::atomic<internal::permit_id_t> num_unique_permits; // Unique permit IDs issued so far
     static std::mutex tcm_mutex;
     static internal::environment tcm_env;
     static internal::tls_key_keeper_t tcm_tls_key_keeper;
 public:
-    static uint32_t next_permit_id() {
+    static internal::permit_id_t next_permit_id() {
         return num_unique_permits.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -194,7 +194,7 @@ ThreadComposabilityManager* theTCM::tcm_ptr{nullptr};
 std::size_t theTCM::reference_count{0};
 
 // Starts from one to avoid incorrect match with items of value-initialized cache array
-std::atomic<uint32_t> theTCM::num_unique_permits{1};
+std::atomic<internal::permit_id_t> theTCM::num_unique_permits{1};
 std::mutex theTCM::tcm_mutex{};
 internal::environment theTCM::tcm_env{};
 internal::tls_key_keeper_t theTCM::tcm_tls_key_keeper;
