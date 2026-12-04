@@ -306,7 +306,7 @@ inline void destroy_coroutine(coroutine_type& c) {
 #else // !__TBB_RESUMABLE_TASKS_USE_THREADS
 
 inline void create_coroutine(coroutine_type& c, std::size_t stack_size, void* arg) {
-    const std::size_t REG_PAGE_SIZE = tbb::info::default_page_size();
+    const std::size_t REG_PAGE_SIZE = info::default_page_size();
     const std::size_t page_aligned_stack_size = align_to_greater_or_equal(stack_size, REG_PAGE_SIZE);
     const std::size_t protected_stack_size = page_aligned_stack_size + 2 * REG_PAGE_SIZE;
 
