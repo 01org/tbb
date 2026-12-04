@@ -33,6 +33,7 @@
 ?deallocate_bounded_queue_rep@r1@detail@tbb@@YAXPEAE_K@Z
 ?deallocate_interleaved@r1@detail@tbb@@YAXPEAX_K@Z
 ?deallocate_memory@r1@detail@tbb@@YAXPEAX@Z
+?default_page_size@r1@detail@tbb@@YA_KXZ
 ?destroy@r1@detail@tbb@@YAXAEAVglobal_control@d1@23@@Z
 ?destroy@r1@detail@tbb@@YAXAEAVtask_group_context@d1@23@@Z
 ?downgrade@r1@detail@tbb@@YA_NAEAVscoped_lock@rtm_rw_mutex@d1@23@@Z

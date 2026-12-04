@@ -355,6 +355,7 @@ static void DefinitionPresence() {
     TestFuncDefinitionPresence( info::core_types, (), std::vector<tbb::core_type_id> );
     TestFuncDefinitionPresence( info::numa_nodes, (), std::vector<tbb::numa_node_id> );
     TestFuncDefinitionPresence( info::default_concurrency, (tbb::numa_node_id), int );
+    TestFuncDefinitionPresence( info::default_page_size, (), size_t );
     TestTypeDefinitionPresence( task_scheduler_observer );
     TestTypeDefinitionPresence( tbb_allocator<int> );
     TestTypeDefinitionPresence( tick_count );

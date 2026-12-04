@@ -1,5 +1,6 @@
 /*
     Copyright (c) 2005-2024 Intel Corporation
+    Copyright (c) 2025 UXL Foundation Contributors
 
     Licensed under the Apache License, Version 2.0 (the "License");
     you may not use this file except in compliance with the License.
@@ -76,11 +77,6 @@ public:
         // Caches the maximal level of parallelism supported by the hardware
         static unsigned num_threads = AvailableHwConcurrency();
         return num_threads;
-    }
-    static std::size_t default_page_size () {
-        // Caches the size of OS regular memory page
-        static std::size_t page_size = DefaultSystemPageSize();
-        return page_size;
     }
     static void one_time_init();
     //! Processes scheduler initialization request (possibly nested) in an external thread

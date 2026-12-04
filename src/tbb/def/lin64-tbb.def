@@ -23,6 +23,9 @@ _ZN3tbb6detail2r117assertion_failureEPKciS3_S3_;
 _ZN3tbb6detail2r121set_assertion_handlerEPFvPKciS3_S3_E;
 _ZN3tbb6detail2r121get_assertion_handlerEv;
 
+/* Miscellaneous (misc.cpp) */
+_ZN3tbb6detail2r117default_page_sizeEv;
+
 /* ITT (profiling.cpp) */
 _ZN3tbb6detail2r112itt_task_endENS0_2d115itt_domain_enumE;
 _ZN3tbb6detail2r114itt_region_endENS0_2d115itt_domain_enumEPvy;

@@ -22,6 +22,9 @@ EXPORTS
 ?set_assertion_handler@r1@detail@tbb@@YAP6AXPBDH00@ZP6AX0H00@Z@Z
 ?get_assertion_handler@r1@detail@tbb@@YAP6AXPBDH00@ZXZ
 
+; Miscellaneous (misc.cpp)
+?default_page_size@r1@detail@tbb@@YAIXZ
+
 ; ITT (tbb_profiling.cpp)
 ?call_itt_notify@r1@detail@tbb@@YAXHPAX@Z
 ?create_itt_sync@r1@detail@tbb@@YAXPAXPB_W1@Z

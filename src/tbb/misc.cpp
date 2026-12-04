@@ -39,10 +39,6 @@
 #include <windows.h>
 #endif
 
-#if !_WIN32
-#include <unistd.h> // sysconf(_SC_PAGESIZE)
-#endif
-
 namespace tbb {
 namespace detail {
 namespace r1 {
@@ -59,16 +55,6 @@ cpu_features_type governor::cpu_features;
 std::mutex concurrent_monitor_mutex::my_init_mutex;
 #endif
 
-
-size_t DefaultSystemPageSize() {
-#if _WIN32
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    return si.dwPageSize;
-#else
-    return sysconf(_SC_PAGESIZE);
-#endif
-}
 
 /** The leading "\0" is here so that applying "strings" to the binary delivers a clean result. */
 static const char VersionString[] = "\0" TBB_VERSION_STRINGS;
@@ -165,6 +151,21 @@ assertion_handler_type __TBB_EXPORTED_FUNC get_assertion_handler() noexcept {
     return assertion_handler::get();
 }
 #endif
+
+size_t __TBB_EXPORTED_FUNC default_page_size() {
+    static size_t size = [](){
+#if _WIN32 || _WIN64
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        DWORD s = si.dwPageSize;
+#else
+        long s = sysconf(_SC_PAGESIZE);
+#endif
+        __TBB_ASSERT_RELEASE(s > 0, "Failed to get page size");
+        return s;
+    }();
+    return size;
+}
 
 } // namespace r1
 } // namespace detail

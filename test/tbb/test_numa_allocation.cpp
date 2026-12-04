@@ -41,7 +41,10 @@ size_t DefaultSystemPageSize() {
 #endif
 }
 
-static const size_t page_size = DefaultSystemPageSize();
+TEST_CASE("default system page size") {
+    REQUIRE_MESSAGE(DefaultSystemPageSize() == tbb::info::default_page_size(),
+        "Default system page size does not match tbb::info::default_page_size()");
+}
 
 #if __linux__
 static long (*move_pages_ptr)(int pid, unsigned long count,
@@ -64,7 +67,7 @@ static std::string NodesToString(const std::vector<tbb::numa_node_id>& nodes) {
 }
 
 static void TouchEachPage(char* base_addr, size_t bytes) {
-    for (size_t i = 0; i < bytes; i += page_size)
+    for (size_t i = 0; i < bytes; i += tbb::info::default_page_size())
         base_addr[i] = 0;
 }
 #endif
@@ -133,7 +136,7 @@ void VerifySizeAndNodes(char *ptr, size_t bytes, const std::vector<tbb::numa_nod
     std::vector<tbb::numa_node_id> sorted_nodes;
     // For such granularity, interleaving can be done not in exact order of nodes.
     // 1-node case is correctly processed by generic code path below, so exclude it.
-    if (bytes_per_chunk == page_size && nodes.size() > 1) {
+    if (bytes_per_chunk == tbb::info::default_page_size() && nodes.size() > 1) {
         sorted_nodes = nodes;
         std::sort(sorted_nodes.begin(), sorted_nodes.end());
         auto adj = std::adjacent_find(sorted_nodes.begin(), sorted_nodes.end());
@@ -179,6 +182,7 @@ void AllocateAndVerify(bool use_find_node, size_t bytes, const std::vector<tbb::
 TEST_CASE("test basics") {
     CHECK_MESSAGE(TBB_HAS_NUMA_ALLOCATION == 202605,
                   "Incorrect feature test macro for NUMA allocation");
+    const size_t page_size = tbb::info::default_page_size();
 
 #if __linux__
 #if __TBB_DYNAMIC_LOAD_ENABLED
@@ -210,7 +214,8 @@ TEST_CASE("test basics") {
                 tbb::deallocate_numa_interleaved(ptr, obj_size);
             }
 
-            for (size_t bytes_per_chunk : std::vector<size_t>{page_size, 3 * page_size, 41 * page_size})
+            for (size_t bytes_per_chunk : std::vector<size_t>{page_size, 3 * page_size,
+                                                              41 * page_size})
             {
                 char *ptr = (char *)tbb::allocate_numa_interleaved(obj_size, bytes_per_chunk);
                 VerifySizeAndNodes(ptr, obj_size, numa_nodes, bytes_per_chunk, lib);
@@ -267,6 +272,7 @@ TEST_CASE("test basics") {
 //! only 1st region, created by VirtualFree/VirtualAlloc2, was released
 //! \brief \ref regression
 TEST_CASE("memory leak regions after 1st") {
+    const size_t page_size = tbb::info::default_page_size();
     const size_t bytes = 4 * page_size;
     const std::vector<tbb::numa_node_id> nodes = tbb::info::numa_nodes();
     char* ptr = static_cast<char*>(tbb::allocate_numa_interleaved(bytes, nodes, page_size));
