@@ -30,10 +30,10 @@ struct thread_data_t {
 
   // Ring buffer of permits this thread has been once registered with. Used only by the owning
   // thread.
+  static constexpr uint8_t seen_size = 64 / sizeof(permit_id_t);
+  permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
   uint8_t seen_position{0};
   /* uint8_t reserved[3]; */
-  static constexpr uint8_t seen_size = 64 / sizeof(permit_id_t) - sizeof(seen_position);
-  permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
 };
 
 struct thread_owning_data_t {
