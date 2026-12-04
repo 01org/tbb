@@ -32,7 +32,6 @@ struct thread_data_t {
   static constexpr uint8_t seen_size = 64 / sizeof(permit_id_t);
   permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
   uint8_t seen_position{0};
-  /* uint8_t reserved[3]; */
 };
 
 struct thread_owning_data_t {
