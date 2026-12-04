@@ -21,17 +21,19 @@
 namespace tcm {
 namespace internal {
 
+constexpr uint8_t cache_line_size = 64;
+
 typedef uint32_t permit_id_t;
 
 struct thread_data_t {
-  std::mutex mutex;
-  std::stack<permit_id_t> permits; // Permits with which a thread is registered.
-
   // Ring buffer of permits this thread has been once registered with. Used only by the owning
   // thread.
-  static constexpr uint8_t seen_size = 64 / sizeof(permit_id_t);
-  permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
+  static constexpr uint8_t seen_size = cache_line_size / sizeof(permit_id_t);
+  alignas(cache_line_size) permit_id_t seen[seen_size] = {0}; // Occupy not more than a cache line
   uint8_t seen_position{0};
+
+  std::mutex mutex;
+  std::stack<permit_id_t> permits; // Permits with which a thread is registered.
 };
 
 struct thread_owning_data_t {
