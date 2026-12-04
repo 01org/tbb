@@ -15,7 +15,6 @@
 #include <mutex>
 #include <stack>
 #include <type_traits>
-#include <unordered_set>
 
 #include "tcm/types.h"
 
