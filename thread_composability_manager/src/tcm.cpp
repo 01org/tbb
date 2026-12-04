@@ -450,13 +450,13 @@ struct less_unhappy_t {
 
 
 void prepare_permit_modification(tcm_permit_handle_t ph) {
-    uint64_t prev_epoch = ph->epoch.fetch_add(1, std::memory_order_relaxed);
+    tcm_permit_epoch_t prev_epoch = ph->epoch.fetch_add(1, std::memory_order_relaxed);
     __TCM_ASSERT(prev_epoch % 2 == 0, "Previous epoch value must be even.");
     suppress_unused_warning(prev_epoch);
 }
 
 void commit_permit_modification(tcm_permit_handle_t ph) {
-    uint64_t prev_epoch = ph->epoch.fetch_add(1, std::memory_order_release);
+    tcm_permit_epoch_t prev_epoch = ph->epoch.fetch_add(1, std::memory_order_release);
     __TCM_ASSERT(prev_epoch % 2 != 0, "Previous epoch value must be odd.");
     suppress_unused_warning(prev_epoch);
 }
