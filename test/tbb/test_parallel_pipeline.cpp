@@ -1,5 +1,6 @@
 /*
     Copyright (c) 2005-2022 Intel Corporation
+    Copyright (c) 2026 UXL Foundation Contributors
 
     Licensed under the Apache License, Version 2.0 (the "License");
     you may not use this file except in compliance with the License.
@@ -19,6 +20,7 @@
 #include "common/test.h"
 #include "common/utils.h"
 #include "common/checktype.h"
+#include "common/utils_concurrency_limit.h"
 
 int filter_node_count = 0;
 #define __TBB_TEST_FILTER_NODE_COUNT filter_node_count
@@ -26,6 +28,7 @@ int filter_node_count = 0;
 #include "tbb/global_control.h"
 #include "tbb/spin_mutex.h"
 #include "tbb/task_group.h"
+#include "tbb/task_arena.h"
 
 #include <atomic>
 #include <string.h>
@@ -680,3 +683,97 @@ RUN_TYPED_TEST_CASE(double, CheckType<unsigned short>)
 RUN_TYPED_TEST_CASE(std::unique_ptr<int>, std::unique_ptr<int>) // move-only type
 
 #undef RUN_TYPED_TEST_CASE
+
+static std::atomic<long> live_items{0};
+
+struct Tracked {
+    long id;
+    explicit Tracked(long i) : id(i) { ++live_items; }
+    Tracked(const Tracked& o) : id(o.id) { ++live_items; }
+    Tracked(Tracked&& o) noexcept : id(o.id) { ++live_items; }
+    ~Tracked() { --live_items; }
+};
+
+enum class TerminationMode { ThrowParallel, CancelParallel, ThrowSerial, CancelSerial };
+
+static long runEarlyTerminationTest(TerminationMode mode) {
+    live_items = 0;
+
+    std::atomic<long> next_id{0};
+    std::atomic<long> later_visits{0};
+    tbb::task_group_context ctx;
+    tbb::task_arena arena(2);
+#if TBB_USE_EXCEPTIONS
+    bool seen_exception = false;
+    try {
+#endif
+        arena.execute([&]() {
+            tbb::parallel_pipeline(64,
+                tbb::make_filter<void, Tracked>(tbb::filter_mode::serial_in_order,
+                    [&](tbb::flow_control& fc) -> Tracked {
+                        long i = next_id++;
+                        if (i >= 100000) fc.stop();
+                        return Tracked(i);
+                    }) &
+                tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::parallel,
+                    [&](Tracked t) -> Tracked {
+                        if (t.id == 0) {
+                            // arena has 2 slots, we are waiting for 4 to guarantee buffering
+                            tbb::detail::spin_wait_while(later_visits, [](long visits) { return visits < 4; }, std::memory_order_acquire);
+
+                            if (mode == TerminationMode::CancelParallel)
+                                ctx.cancel_group_execution();
+#if TBB_USE_EXCEPTIONS
+                            else if (mode == TerminationMode::ThrowParallel)
+                                throw TerminationMode::ThrowParallel;
+#endif
+                        } else
+                            ++later_visits;
+
+                        return t;
+                    }) &
+                tbb::make_filter<Tracked, Tracked>(tbb::filter_mode::serial_in_order,
+                    [&](Tracked t) -> Tracked {
+                        if (t.id == 0) {
+                            if (mode == TerminationMode::CancelSerial)
+                                ctx.cancel_group_execution();
+#if TBB_USE_EXCEPTIONS
+                            else if (mode == TerminationMode::ThrowSerial)
+                                throw TerminationMode::ThrowSerial;
+#endif
+                        }
+                        return t;
+                    }) &
+                tbb::make_filter<Tracked, void>(tbb::filter_mode::parallel, [](Tracked) {}),
+                ctx);
+        });
+#if TBB_USE_EXCEPTIONS
+    } catch (const TerminationMode& e) {
+        CHECK(e == mode);
+        seen_exception = true;
+    }
+    if (mode == TerminationMode::ThrowParallel || mode == TerminationMode::ThrowSerial)
+        CHECK(seen_exception);
+    else
+        CHECK(!seen_exception);
+#endif
+    return live_items.load();
+}
+
+//! Pipeline doesn't leak tracked items after throw or cancel. At least 2 threads are required,
+//! to properly create bufferization.
+//! \brief \ref regression
+TEST_CASE("Throw and cancel from pipeline" * doctest::skip(utils::get_platform_max_threads() < 2)) {
+    constexpr TerminationMode modes[] = {
+        TerminationMode::ThrowParallel,
+        TerminationMode::CancelParallel,
+        TerminationMode::ThrowSerial,
+        TerminationMode::CancelSerial
+    };
+
+    for (TerminationMode mode : modes) {
+        CAPTURE(mode);
+        long live = runEarlyTerminationTest(mode);
+        CHECK(live == 0);
+    }
+}

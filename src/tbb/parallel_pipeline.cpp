@@ -1,5 +1,6 @@
 /*
     Copyright (c) 2005-2022 Intel Corporation
+    Copyright (c) 2026 UXL Foundation Contributors
 
     Licensed under the Apache License, Version 2.0 (the "License");
     you may not use this file except in compliance with the License.
@@ -227,6 +228,20 @@ public:
             spawner.spawn_stage_task(wakee, ed);
     }
 
+    //! Destroys items left in the buffer after cancellation or an exception.
+    /** Must be called only after all stage tasks have completed. */
+    void finalize_buffered_items(d1::base_filter& owner) {
+        for (size_type i = 0; i < array_size; ++i) {
+            task_info& item = array[i];
+            if (item.is_valid) {
+                // A buffered item holds the input object of the filter owning this buffer
+                if (item.my_object)
+                    owner.finalize(item.my_object);
+                item.reset();
+            }
+        }
+    }
+
     // end_of_input signal for parallel_pipeline, parallel input filters with 0 tokens allowed.
     void create_my_tls() {
         int status = end_of_input_tls.create();
@@ -411,9 +426,15 @@ bool stage_task::execute_filter(d1::execution_data& ed) {
 }
 
 pipeline::~pipeline() {
+    // This covers both explicit cancellation and filter exceptions: the dispatcher cancels the
+    // context when a task throws, and the wait completes before the exception is rethrown.
+    const bool cancelled = my_context.is_group_execution_cancelled();
+
     while( first_filter ) {
         d1::base_filter* f = first_filter;
         if( input_buffer* b = f->my_input_buffer ) {
+            if (cancelled)
+                b->finalize_buffered_items(*f);
             b->~input_buffer();
             deallocate_memory(b);
         }
