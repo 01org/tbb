@@ -166,7 +166,7 @@ void *__TBB_EXPORTED_FUNC allocate_interleaved(size_t bytes,
         __TBB_ASSERT_EX(ret == 0, "munmap failed");
     };
     std::unique_ptr<void, decltype(unmap)> data_holder(base_addr, unmap);
-    size_t page_size = info::default_page_size();
+    const size_t page_size = info::default_page_size();
 
     // For chunk size equal to page size and all nodes being different we can place memory right to
     // the appropriate NUMA nodes with a single system call, otherwise we need to touch each page
